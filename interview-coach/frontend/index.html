@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Interview Coach</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Error banner: filled by app.js with textContent -->
+  <div id="banner" class="banner" role="alert" hidden>
+    <p id="banner-text" class="banner-text"></p>
+    <button id="banner-close" class="banner-close" type="button" aria-label="Dismiss message">&times;</button>
+  </div>
+
+  <header class="site-header">
+    <span class="logo-dot" aria-hidden="true"></span>
+    <span class="brand">AI Interview Coach</span>
+  </header>
+
+  <main>
+    <!-- ========== Screen 1: Setup ========== -->
+    <section id="screen-setup" class="screen">
+      <div class="card">
+        <h1>Practise a technical interview</h1>
+        <p class="lead">Pick a topic and a level. The interviewer asks up to 6 questions,
+          one at a time, and gives you a report at the end.</p>
+
+        <form id="setup-form" novalidate>
+          <div class="field">
+            <label for="topic">Topic
+              <span class="hint">For example: Python dictionaries, SQL joins, binary search.</span>
+            </label>
+            <input type="text" id="topic" name="topic" maxlength="80" autocomplete="off">
+            <span class="hint">1 to 80 characters.</span>
+          </div>
+
+          <fieldset class="field">
+            <legend class="field-label">Difficulty</legend>
+            <div class="segmented">
+              <input type="radio" id="easy" name="difficulty" value="Easy">
+              <label for="easy">Easy<small>Basics</small></label>
+
+              <input type="radio" id="medium" name="difficulty" value="Medium" checked>
+              <label for="medium">Medium<small>Typical round</small></label>
+
+              <input type="radio" id="hard" name="difficulty" value="Hard">
+              <label for="hard">Hard<small>Deep dive</small></label>
+            </div>
+          </fieldset>
+
+          <button id="start-button" class="button" type="submit">Start interview</button>
+        </form>
+      </div>
+      <p class="footnote">Takes about 10 to 15 minutes. Your answers are not saved after the report.</p>
+    </section>
+
+    <!-- ========== Screen 2: Interview ========== -->
+    <section id="screen-interview" class="screen" hidden>
+      <div class="card">
+        <div class="status" role="status" aria-live="polite">
+          <strong id="status-question">Question 1 of 6</strong>
+          <span id="status-topic"></span>
+        </div>
+        <div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+
+        <ol id="chat" class="chat" aria-live="polite"></ol>
+
+        <form id="answer-form" class="answer-form" novalidate>
+          <label for="answer">Your answer
+            <span class="hint">Press Ctrl+Enter to send.</span>
+          </label>
+          <textarea id="answer" name="answer"></textarea>
+          <div class="button-row" style="margin-top: 12px">
+            <button id="send-button" class="button" type="submit">Send answer</button>
+            <button id="end-button" class="button button-quiet" type="button">End and see report</button>
+          </div>
+        </form>
+
+        <div id="finished" hidden>
+          <button id="report-button" class="button" type="button">See my report</button>
+        </div>
+
+        <div id="lost" hidden>
+          <button id="lost-button" class="button" type="button">Start a new interview</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== Screen 3: Report ========== -->
+    <section id="screen-report" class="screen" hidden>
+      <div class="card score-card">
+        <h1>Your report</h1>
+        <p id="report-meta" class="meta"></p>
+        <p class="score"><span id="report-score"></span><small> / 100</small></p>
+        <span id="report-verdict" class="verdict"></span>
+        <p id="report-summary" class="meta"></p>
+      </div>
+
+      <div class="card">
+        <h2>Strengths</h2>
+        <ul id="report-strengths" class="list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Things to improve</h2>
+        <ul id="report-improve" class="list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Topics to revise</h2>
+        <ul id="report-revise" class="tags"></ul>
+      </div>
+
+      <div class="button-row">
+        <button id="new-button" class="button" type="button">Start a new interview</button>
+        <button id="harder-button" class="button button-quiet" type="button">Same topic, harder</button>
+      </div>
+      <p class="footnote">This report is not saved. Take a screenshot if you want to keep it.</p>
+    </section>
+  </main>
+</body>
+</html>
