@@ -1,0 +1,7 @@
+openai
+mss
+pillow
+pynput
+python-dotenv
+pyyaml
+# anthropic   # uncomment if PROVIDER = "anthropic"

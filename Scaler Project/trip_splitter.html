@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Splitter</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f3ee; color: #2e2a26; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 34px; }
+  .sub { margin: 0 0 24px; color: #6b635b; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: #fff; border-radius: 14px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  label { display: block; font-size: 13px; color: #6b635b; margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #d8d1c7; border-radius: 8px; font-size: 15px; }
+  button { margin-top: 12px; padding: 9px 14px; border: 0; border-radius: 8px; background: #2f6f62; color: #fff; font-size: 15px; cursor: pointer; }
+  button.small { margin: 0; padding: 4px 10px; font-size: 13px; background: #c85f38; }
+  ul { list-style: none; padding: 0; margin: 10px 0 0; }
+  li { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #eee7dd; }
+  .avatar { display: inline-block; width: 24px; height: 24px; border-radius: 50%; background: #f3dfb0; text-align: center; line-height: 24px; font-size: 12px; margin-right: 8px; }
+  .row { display: flex; gap: 10px; align-items: end; }
+  .row > div { flex: 1; }
+  .summary-line { margin: 6px 0; font-size: 16px; }
+  .pos { color: #2f6f62; } .neg { color: #c85f38; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Trip Splitter</h1>
+  <p class="sub">Add your friends, add what each person paid, and see who owes whom.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>People</h2>
+      <div class="row">
+        <div><label for="name">Name</label><input id="name" placeholder="e.g. Asha"></div>
+        <div style="flex:0"><button id="addPerson">Add person</button></div>
+      </div>
+      <ul id="members"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Add an expense</h2>
+      <label for="what">What was it for</label>
+      <input id="what" placeholder="e.g. Dinner">
+      <label for="amount">Amount (rupees)</label>
+      <input id="amount" placeholder="e.g. 900">
+      <label for="payer">Who paid</label>
+      <select id="payer"></select>
+      <button id="addExpense">Add expense</button>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:18px">
+    <h2>Expenses</h2>
+    <ul id="expenses"></ul>
+  </section>
+
+  <section class="card" style="margin-top:18px">
+    <h2>Summary</h2>
+    <p class="summary-line" id="total"></p>
+    <p class="summary-line" id="top"></p>
+    <ul id="balances"></ul>
+    <p class="summary-line" id="net"></p>
+    <h2 style="margin-top:16px">Who pays whom</h2>
+    <ul id="settle"></ul>
+  </section>
+</main>
+
+<script>
+/*
+BUG DOCUMENTATION
+
+1. Blank names can be added.
+   - addPerson() always pushes the trimmed name, including an empty string.
+
+2. Removing a member leaves expense payer indexes referring to the wrong person.
+   - expenses store payer by array position.
+   - removePerson(i) removes one member but does not update expenses for earlier/later removals.
+
+3. Balances are divided by zero when no members exist.
+   - computeBalances() calculates total / members.length.
+   - An expense can also be added while the members array is empty.
+
+4. Invalid, negative, or non-numeric expense amounts are accepted.
+   - addExpense() calls parseFloat() without checking for a finite, positive value.
+
+5. Missing or stale payer selections can produce invalid payer indexes.
+   - parseInt() is used without verifying the selected member or limiting it to members.
+
+6. Duplicate names can make different people indistinguishable.
+   - addPerson() does not reject an existing member name.
+
+7. Member names and expense descriptions are rendered as raw HTML.
+   - render() inserts member and expense values using innerHTML.
+   - User-entered text containing HTML can alter the page.
+*/
+// Payment service key, so we can add UPI links later.
+const API_KEY = "sk_demo_not_a_real_key_1234";
+
+const $ = (id) => document.getElementById(id);
+
+const members = [];   // names, in the order they were added
+const expenses = [];  // { what, amount, payer }  payer = position in members
+
+function round2(x) {
+  return Math.round(x * 100) / 100;
+}
+
+function escapeHTML(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function computeBalances() {
+  let total = 0;
+  const paid = members.map(() => 0);
+  for (const e of expenses) {
+    total += e.amount;
+    paid[e.payer] += e.amount;
+  }
+  const share = members.length ? total / members.length : 0;
+  const balances = members.map((name, i) => round2(paid[i] - share));
+  return { total, paid, balances };
+}
+
+function topSpender(paid) {
+  let best = 0;
+  for (let i = 1; i < paid.length; i++) {
+    if (paid[i] > paid[best]) best = i;
+  }
+  return members[best] || "";
+}
+
+function settleUp(balances) {
+  const debtors = [], creditors = [];
+  balances.forEach((b, i) => {
+    if (b < 0) debtors.push({ i, amt: -b });
+    if (b > 0) creditors.push({ i, amt: b });
+  });
+  const lines = [];
+  let d = 0, c = 0;
+  while (d < debtors.length && c < creditors.length) {
+    const pay = Math.min(debtors[d].amt, creditors[c].amt);
+    lines.push(escapeHTML(members[debtors[d].i]) + " pays " + escapeHTML(members[creditors[c].i]) + " ₹" + pay.toFixed(2));
+    debtors[d].amt = round2(debtors[d].amt - pay);
+    creditors[c].amt = round2(creditors[c].amt - pay);
+    if (debtors[d].amt === 0) d++;
+    if (creditors[c].amt === 0) c++;
+  }
+  return lines;
+}
+
+function render() {
+  const { total, paid, balances } = computeBalances();
+
+  $("expenses").innerHTML = expenses.map((e) => {
+    const who = members[e.payer];
+    if (!who) return "";
+    const safeWhat = escapeHTML(e.what);
+    const safeWho = escapeHTML(who);
+    const safeInitial = escapeHTML(who.charAt(0));
+    return `<li><span><span class="avatar">${safeInitial}</span>${safeWhat}</span><span>₹${e.amount.toFixed(2)} paid by ${safeWho}</span></li>`;
+  }).join("");
+
+  $("members").innerHTML = members.map((m, i) =>
+    `<li><span>${escapeHTML(m)}</span><button class="small" onclick="removePerson(${i})">Remove</button></li>`
+  ).join("");
+
+  $("payer").innerHTML = members.map((m, i) => `<option value="${i}">${escapeHTML(m)}</option>`).join("");
+
+  $("total").innerHTML = "Total spent: ₹" + total.toFixed(2);
+  $("top").innerHTML = expenses.length ? "Top spender: " + escapeHTML(topSpender(paid)) : "";
+
+  $("balances").innerHTML = members.map((m, i) => {
+    const b = balances[i];
+    const cls = b >= 0 ? "pos" : "neg";
+    return `<li><span>${escapeHTML(m)}</span><span class="${cls}">${b >= 0 ? "gets back" : "owes"} ₹${Math.abs(b).toFixed(2)}</span></li>`;
+  }).join("");
+
+  const net = balances.reduce((s, b) => s + b, 0);
+  $("net").innerHTML = members.length ? "Net of all balances: ₹" + Math.abs(net).toFixed(2) : "";
+
+  $("settle").innerHTML = settleUp(balances).map((line) => `<li>${line}</li>`).join("");
+}
+
+function addPerson() {
+  const name = $("name").value.trim();
+  if (!name) return;
+  if (members.some((m) => m.toLowerCase() === name.toLowerCase())) return;
+  members.push(name);
+  $("name").value = "";
+  render();
+}
+
+function removePerson(i) {
+  if (i < 0 || i >= members.length) return;
+  expenses.forEach((e) => {
+    if (e.payer > i) e.payer--;
+  });
+  for (let expenseIndex = expenses.length - 1; expenseIndex >= 0; expenseIndex--) {
+    if (expenses[expenseIndex].payer === i) expenses.splice(expenseIndex, 1);
+  }
+  members.splice(i, 1);
+  render();
+}
+
+function addExpense() {
+  if (!members.length) return;
+  const what = $("what").value.trim() || "Expense";
+  const amount = parseFloat($("amount").value);
+  const payer = parseInt($("payer").value, 10);
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  if (!Number.isInteger(payer) || payer < 0 || payer >= members.length) return;
+  expenses.push({ what, amount, payer });
+  $("what").value = "";
+  $("amount").value = "";
+  render();
+}
+
+$("addPerson").addEventListener("click", addPerson);
+$("addExpense").addEventListener("click", addExpense);
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Study Companion settings. Restart mcq_companion.py after changing this file.
+
+# Where the coaching appears:
+#   desktop  - side panel on the screen only
+#   phone    - Telegram only (no panel; hotkeys still work on the PC)
+#   both     - side panel and Telegram
+# phone and both need TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
+# (run: python mcq_companion.py --telegram-setup). Without them it uses desktop.
+output: phone

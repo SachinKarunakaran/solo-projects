@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+bolo/study_log.csv
+bolo/Tele.txt
