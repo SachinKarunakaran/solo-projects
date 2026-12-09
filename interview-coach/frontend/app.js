@@ -16,7 +16,7 @@
  *   !badreport  the model's report is not valid JSON (shown when you ask for the report)
  */
 
-const USE_MOCK = true;
+const USE_MOCK = false;
 const MOCK_DELAY_MS = 900;
 const TOPIC_MAX = 80;
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
@@ -32,6 +32,7 @@ const ERROR_MESSAGES = {
   bad_report: "We couldn't build your report this time. Please press \"See my report\" to try again.",
   too_long: "The interview reached its question limit, so it has ended. You can see your report now.",
   network: "Can't reach the server. Check your connection and try again.",
+  config: "The server isn't set up yet: the AI key is missing or was rejected. Please tell the person running this app.",
   invalid: "Something in the request was not accepted. Please check your input.",
   unknown: "Something went wrong. Please try again.",
 };
