@@ -7,9 +7,10 @@ the answer only when you ask for it (or after you lock in a guess).
 
 Hotkeys (Ctrl+Alt on Windows/Linux, Ctrl+Option on Mac):
     Ctrl+Alt+Q   capture the question around the mouse
-    Ctrl+Alt+H   show the next hint now
+    Ctrl+Alt+H   show the hint now (press again for the answer)
     Ctrl+Alt+1-4 lock in your guess (A-D), then see the answer
-    Ctrl+Alt+A   show the answer and explanation
+                 (multiple-answer questions: tick/untick options, then Ctrl+Alt+A)
+    Ctrl+Alt+A   show the answer and explanation (or check your ticked options)
     Ctrl+Alt+X   hide / show the overlay
 
 Setup (OpenAI, the default):
@@ -30,6 +31,7 @@ import io
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -47,9 +49,8 @@ PROVIDER = "openai"                 # "openai" or "anthropic"
 OPENAI_MODEL = "gpt-4o-mini"        # any vision-capable OpenAI model works
 CLAUDE_MODEL = "claude-sonnet-5-5"
 BOX_W, BOX_H = 1100, 700      # capture area around the mouse (pixels)
-CURSOR_FROM_TOP = 0.3         # cursor sits in the upper third of the box
-HINT1_AFTER = 10              # seconds of thinking before hint 1
-HINT2_AFTER = 20              # seconds (from the start) before hint 2
+CURSOR_FROM_TOP = 0.1         # point at the question: a little room above, most of the box below for the options
+HINT_AFTER = 15               # seconds of thinking before the hint
 LOG_FILE = "study_log.csv"
 DOCK_SIDE = "right"           # side panel position on the main screen: "right" or "left"
 PANEL_W = 440                 # panel width at 100% display scaling (grows with scaling)
@@ -64,17 +65,28 @@ Reply with JSON only, no other text, in exactly this shape:
   "topic": "short topic name",
   "question": "the question in one line",
   "options": [{"label": "A", "text": "..."}, {"label": "B", "text": "..."}],
-  "hint1": "2-3 lines: the concept being tested. Do NOT reveal or rule out options.",
-  "hint2": "2-3 lines: how to reason it out and which options can be ruled out. Do NOT state the answer.",
-  "answer": "A",
-  "explanation": "3-5 lines: why the correct option is right.",
+  "hint": "2-4 lines, like a good tutor: name the key concept or rule being tested, then give one concrete nudge on how to apply it to THIS question (what to check, compute or compare). You may rule out at most one clearly wrong option. Never state, point to or strongly imply the correct option.",
+  "multiple": false,
+  "answers": ["A"],
+  "explanation": "3-5 lines: why the correct option(s) are right.",
   "why_others_wrong": {"B": "one line", "C": "one line"}
 }
 Label options A, B, C, D in the order shown, even if the screen uses 1-4 or none.
+Set "multiple" to true if the screen says more than one answer may be correct, or the
+options are checkboxes; otherwise false.
+"answers" lists EVERY correct option. Judge each option on its own: in a multiple-answer
+question any number of options, even all of them, can be correct. A single-answer question
+has exactly one. "why_others_wrong" covers only the options that are NOT correct.
+The hint must not reveal which options, or how many, are correct.
+If the question is about specific material you cannot see (a particular spec, document or
+codebase), answer from what is visible and general knowledge, and say in the explanation
+that the student should check it against that material.
 If no multiple-choice question is visible, reply {"found": false}."""
 
 # ---------------- capture ----------------
-def capture_around_mouse() -> Image.Image:
+def capture_around_mouse() -> tuple[Image.Image, dict]:
+    """Screenshot the box around the mouse. Returns the image and the box
+    (left, top, width, height in screen pixels) so it can be outlined."""
     x, y = mouse.Controller().position
     with mss.mss() as sct:
         # pick the monitor the cursor is on
@@ -89,10 +101,11 @@ def capture_around_mouse() -> Image.Image:
         top = int(y - h * CURSOR_FROM_TOP)
         left = max(mon["left"], min(left, mon["left"] + mon["width"] - w))
         top = max(mon["top"], min(top, mon["top"] + mon["height"] - h))
-        shot = sct.grab({"left": left, "top": top, "width": w, "height": h})
+        box = {"left": left, "top": top, "width": w, "height": h}
+        shot = sct.grab(box)
         img = Image.frombytes("RGB", shot.size, shot.rgb)
     img.thumbnail((1500, 1500))  # keeps cost down on high-res screens
-    return img
+    return img, box
 
 
 # ---------------- LLM ----------------
@@ -107,6 +120,15 @@ def _parse_json(text: str) -> dict:
     return json.loads(text[text.find("{"): text.rfind("}") + 1])
 
 
+def _answer_labels(value) -> list[str]:
+    """Turn ["A", "C"], "A, C", "A" or "a and c" into ["A", "C"]."""
+    if isinstance(value, str):
+        value = re.findall(r"\b[A-Za-z]\b", value)
+    if not isinstance(value, list):
+        return []
+    return [str(v).strip().upper()[:1] for v in value if str(v).strip()]
+
+
 def normalize(data) -> dict | None:
     """Turn whatever the LLM returned into the exact shape the UI expects.
     Returns None if there is no usable question, so the UI never crashes on
@@ -118,16 +140,21 @@ def normalize(data) -> dict | None:
         {"label": str(o.get("label") or "?").strip(), "text": str(o.get("text") or "").strip()}
         for o in (data.get("options") or []) if isinstance(o, dict)
     ]
+    labels = {o["label"] for o in options}
+    answers = _answer_labels(data.get("answers")) or _answer_labels(data.get("answer"))
+    answers = sorted({a for a in answers if not labels or a in labels})
     why = data.get("why_others_wrong")
     clean = {
         "topic": text("topic"),
         "question": text("question"),
         "options": options,
-        "hint1": text("hint1") or "(no hint available)",
-        "hint2": text("hint2") or "(no hint available)",
-        "answer": text("answer").upper()[:1],
+        "hint": text("hint") or "(no hint available)",
+        "answers": answers,                    # every correct option, e.g. ["A", "B", "D"]
+        "answer": "+".join(answers),            # the same as one string: "A+B+D" (or "A")
+        "multiple": data.get("multiple") is True or len(answers) > 1,
         "explanation": text("explanation"),
-        "why_others_wrong": {str(k): str(v) for k, v in why.items()} if isinstance(why, dict) else {},
+        "why_others_wrong": ({str(k): str(v) for k, v in why.items() if str(k) not in answers}
+                             if isinstance(why, dict) else {}),
     }
     if not clean["question"] or not clean["answer"]:
         return None
@@ -211,7 +238,7 @@ def telegram_flush(timeout: float = 5):
 
 def telegram_send(text: str):
     """Queue text for your Telegram chat. One background sender keeps messages
-    in order (hint 1 before hint 2 before the answer). Never blocks the UI."""
+    in order (the question, then the hint, then the answer). Never blocks the UI."""
     if not telegram_ready():
         return
     if not getattr(telegram_send, "started", False):
@@ -246,6 +273,68 @@ def load_output() -> str:
         output = "desktop"
     print(f"Output: {output}")
     return output
+
+
+def load_show_capture_box() -> bool:
+    """Read `show_capture_box` from config.yml (true or false). Off if missing."""
+    try:
+        import yaml
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            value = (yaml.safe_load(f) or {}).get("show_capture_box", False)
+    except FileNotFoundError:
+        return False
+    except Exception as e:
+        print(f"Could not read config.yml ({e}): capture box outline off.")
+        return False
+    if not isinstance(value, bool):
+        print(f"config.yml: show_capture_box must be true or false, got '{value}': using false.")
+        return False
+    print(f"Capture box outline: {'on' if value else 'off'}")
+    return value
+
+
+CAPTURE_BOX_SECONDS = 2
+CAPTURE_BOX_COLOUR = "#40c070"
+
+
+class CaptureBoxFlash:
+    """Briefly outlines the area that was just captured, so you can see what
+    the AI was shown. Drawn after the screenshot, so it is never in it."""
+
+    KEY = "#ff00fe"   # this colour is made see-through (Windows only)
+    BORDER = 4
+
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.window = None
+
+    def show(self, box: dict):
+        self.hide()
+        w, h, b = box["width"], box["height"], self.BORDER
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", self.KEY)  # inside: see-through and click-through
+        except tk.TclError:
+            win.destroy()   # no see-through windows here (not Windows): skip the outline
+            return
+        win.configure(bg=self.KEY)
+        win.geometry(f"{w}x{h}+{box['left']}+{box['top']}")
+        canvas = tk.Canvas(win, bg=self.KEY, highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        canvas.create_rectangle(b // 2, b // 2, w - b // 2, h - b // 2,
+                                outline=CAPTURE_BOX_COLOUR, width=b)
+        self.window = win
+        win.after(CAPTURE_BOX_SECONDS * 1000, self.hide)
+
+    def hide(self):
+        if self.window is not None:
+            try:
+                self.window.destroy()
+            except tk.TclError:
+                pass
+            self.window = None
 
 
 def telegram_setup():
@@ -356,16 +445,19 @@ class Companion:
     def __init__(self):
         self.events = queue.Queue()
         self.data = None
-        self.stage = "idle"       # idle | loading | thinking | hint1 | hint2 | answer
+        self.stage = "idle"       # idle | loading | thinking | hint | answer
         self.started = 0.0
         self.hints_used = 0
         self.guess = None
+        self.picks = set()        # ticked options on a multiple-answer question
         output = load_output()
         self.desktop = output in ("desktop", "both")
         self.phone = output in ("phone", "both")
         self.visible = self.desktop
+        self.show_capture_box = load_show_capture_box()
 
         self.root = tk.Tk()
+        self.capture_flash = CaptureBoxFlash(self.root)
         self.root.title("Study Companion")
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", 0.92)
@@ -419,7 +511,22 @@ class Companion:
 
     def question_text(self):
         d = self.data
-        return f"[{d.get('topic', '')}]\n{d.get('question', '')}\n\n{self.options_text()}"
+        more = "\n(More than one answer may be correct.)" if d.get("multiple") else ""
+        return f"[{d.get('topic', '')}]\n{d.get('question', '')}{more}\n\n{self.options_text()}"
+
+    def picks_text(self):
+        return ", ".join(sorted(self.picks))
+
+    def keys_text(self):
+        """The hotkey line for the thinking and hint stages."""
+        after_hint = self.stage == "hint"
+        if self.data.get("multiple"):
+            ticked = f"Ticked: {self.picks_text() or 'nothing yet'}\n"
+            return ticked + "Ctrl+Alt+1-4 tick/untick  |  A check (or see the answer)" + (
+                "" if after_hint else "  |  H hint now")
+        if after_hint:
+            return "Ctrl+Alt+1-4 to guess  |  H or A to see the answer"
+        return "Ctrl+Alt+1-4 to guess  |  H hint now  |  A answer"
 
     def options_text(self):
         return "\n".join(f"{o['label']}. {o['text']}" for o in self.data.get("options", []))
@@ -445,20 +552,27 @@ class Companion:
             return
         if self.desktop and not self.visible:   # bring the overlay back for a new question
             self.on_toggle()
-        if self.data and self.stage in ("thinking", "hint1", "hint2"):
+        if self.data and self.stage in ("thinking", "hint"):
             self.guess = "skipped"    # moved on without answering: still log it
             self.log()
             self.data = None
         self.stage = "loading"
+        self.capture_flash.hide()   # an old outline must not end up in the new screenshot
         self.show("Reading question...", "")
         threading.Thread(target=self.worker, daemon=True).start()
 
     def worker(self):
         try:
-            data = ask_llm(capture_around_mouse())
+            img, box = capture_around_mouse()
+            if self.show_capture_box:
+                self.events.put(("captured", box))   # drawn on the UI thread
+            data = ask_llm(img)
             self.events.put(("loaded", data))
         except Exception as e:  # network, key, parsing
             self.events.put(("error", str(e)))
+
+    def on_captured(self, box):
+        self.capture_flash.show(box)
 
     def on_loaded(self, data):
         data = normalize(data)
@@ -467,11 +581,11 @@ class Companion:
             self.show("No question found", "Move the mouse over the question and try again.")
             self.to_phone("No question found. Move the mouse over the question and press Ctrl+Alt+Q again.")
             return
-        self.data, self.guess, self.hints_used = data, None, 0
+        self.data, self.guess, self.hints_used, self.picks = data, None, 0, set()
         self.stage, self.started = "thinking", time.time()
         self.render()
-        self.to_phone(f"{self.question_text()}\n\nThink it through. Hint 1 in {HINT1_AFTER}s.\n"
-                      "Ctrl+Alt+1-4 to guess  |  H next hint  |  A answer")
+        self.to_phone(f"{self.question_text()}\n\nThink it through. Hint in {HINT_AFTER}s.\n"
+                      + self.keys_text())
 
     def on_error(self, msg):
         self.stage = "idle"
@@ -480,25 +594,30 @@ class Companion:
 
     def on_next(self):
         if self.stage == "thinking":
-            self.stage, self.hints_used = "hint1", 1
-            self.to_phone(f"HINT 1\n{self.data['hint1']}")
-        elif self.stage == "hint1":
-            self.stage, self.hints_used = "hint2", 2
-            self.to_phone(f"HINT 2 (last hint)\n{self.data['hint2']}\n\n"
-                          "Ctrl+Alt+1-4 to guess  |  H or A to see the answer")
-        elif self.stage == "hint2":
+            self.stage, self.hints_used = "hint", 1
+            self.to_phone(f"HINT\n{self.data['hint']}\n\n" + self.keys_text())
+        elif self.stage == "hint":
             self.on_answer()
             return
         self.render()
 
     def on_guess(self, label):
-        if self.data and self.stage in ("thinking", "hint1", "hint2"):
+        if not (self.data and self.stage in ("thinking", "hint")):
+            return
+        if self.data["multiple"]:
+            # tick or untick; Ctrl+Alt+A checks the ticked options
+            self.picks ^= {label}
+            self.render()
+            self.to_phone(f"Ticked: {self.picks_text() or 'nothing'}  (Ctrl+Alt+A to check)")
+        else:
             self.guess = label
             self.on_answer()
 
     def on_answer(self):
         if not self.data or self.stage in ("idle", "loading", "answer"):
             return
+        if self.data["multiple"] and self.picks:
+            self.guess = "+".join(sorted(self.picks))
         self.stage = "answer"
         self.render()
         self.log()
@@ -519,14 +638,11 @@ class Companion:
     # ---- timer: auto-release hints ----
     def tick(self):
         try:
-            if self.stage in ("thinking", "hint1"):
-                elapsed = time.time() - self.started
-                if self.stage == "thinking" and elapsed >= HINT1_AFTER:
-                    self.on_next()
-                elif self.stage == "hint1" and elapsed >= HINT2_AFTER:
+            if self.stage == "thinking":
+                if time.time() - self.started >= HINT_AFTER:
                     self.on_next()
                 else:
-                    self.render()
+                    self.render()   # update the countdown
         except Exception as e:
             self.stage = "idle"
             self.show("Something went wrong", f"{e}\n\nPress Ctrl+Alt+Q to try again.")
@@ -536,19 +652,13 @@ class Companion:
     # ---- what the overlay shows at each stage ----
     def render(self):
         d = self.data
-        head = f"[{d.get('topic', '')}]\n{d.get('question', '')}\n\n{self.options_text()}\n\n"
+        head = self.question_text() + "\n\n"
         elapsed = int(time.time() - self.started)
-        keys = "Ctrl+Alt+1-4 guess  |  H next hint  |  A answer"
         if self.stage == "thinking":
-            left = max(0, HINT1_AFTER - elapsed)
-            self.show(f"Think it through... hint in {left}s", head + keys)
-        elif self.stage == "hint1":
-            left = max(0, HINT2_AFTER - elapsed)
-            self.show(f"Hint 1  (next in {left}s)", head + "HINT 1\n" + d["hint1"] + "\n\n" + keys)
-        elif self.stage == "hint2":
-            self.show("Hint 2  (last hint)",
-                      head + "HINT 1\n" + d["hint1"] + "\n\nHINT 2\n" + d["hint2"] + "\n\n"
-                      "No more hints. Ctrl+Alt+1-4 to guess  |  H or A to see the answer")
+            left = max(0, HINT_AFTER - elapsed)
+            self.show(f"Think it through... hint in {left}s", head + self.keys_text())
+        elif self.stage == "hint":
+            self.show("Hint", head + "HINT\n" + d["hint"] + "\n\n" + self.keys_text())
         elif self.stage == "answer":
             status, body = self.answer_view()
             self.show(status, body + "\n\nCtrl+Alt+Q for the next question")
@@ -556,18 +666,28 @@ class Companion:
     def answer_view(self):
         """(status line, body) for the answer screen; also what goes to Telegram."""
         d = self.data
-        head = f"[{d.get('topic', '')}]\n{d.get('question', '')}\n\n{self.options_text()}\n\n"
+        head = self.question_text() + "\n\n"
         ans = d["answer"]
+        shown = ", ".join(d["answers"])
+        detail = ""
         if self.guess:
-            verdict = "Correct!" if self.guess == ans else f"Not quite: you chose {self.guess}"
+            mine = self.guess.replace("+", ", ")
+            verdict = "Correct!" if self.guess == ans else f"Not quite: you chose {mine}"
+            if self.guess != ans and d["multiple"]:
+                chosen, right = set(self.guess.split("+")), set(d["answers"])
+                missed, extra = sorted(right - chosen), sorted(chosen - right)
+                parts = ([f"Missed: {', '.join(missed)}"] if missed else []) + \
+                        ([f"Should not tick: {', '.join(extra)}"] if extra else [])
+                detail = "  |  ".join(parts) + "\n"
         else:
             verdict = "Answer"
+        label = "CORRECT ANSWERS" if len(d["answers"]) > 1 else "ANSWER"
         others = "\n".join(f"{k}: {v}" for k, v in d.get("why_others_wrong", {}).items())
-        hints = "no hints" if self.hints_used == 0 else f"{self.hints_used} hint(s)"
+        others_block = f"\n\nWHY THE OTHERS ARE WRONG\n{others}" if others else ""
+        hints = "no hint" if self.hints_used == 0 else "with hint"
         elapsed = int(time.time() - self.started)
         return (f"{verdict}  ({hints}, {elapsed}s)",
-                head + f"ANSWER: {ans}\n\n{d.get('explanation', '')}\n\n"
-                       f"WHY THE OTHERS ARE WRONG\n{others}")
+                head + f"{label}: {shown}\n{detail}\n{d.get('explanation', '')}{others_block}")
 
     # ---- progress log for reviewing weak topics ----
     def log(self):

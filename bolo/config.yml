@@ -6,4 +6,10 @@
 #   both     - side panel and Telegram
 # phone and both need TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
 # (run: python mcq_companion.py --telegram-setup). Without them it uses desktop.
-output: phone
+output: desktop
+
+# Briefly outline the area that was captured after each Ctrl+Alt+Q (about 2 s),
+# so you can check the whole question and all options were inside it.
+#   true  - show the outline
+#   false - don't show it
+show_capture_box: true
