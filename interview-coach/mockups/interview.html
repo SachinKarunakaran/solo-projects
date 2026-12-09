@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview in progress · AI Interview Coach</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <span class="logo-dot" aria-hidden="true"></span>
+    <a class="brand" href="setup.html">AI Interview Coach</a>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="status" role="status">
+        <span><strong>Question 3 of 6</strong></span>
+        <span>Python lists and dictionaries · Medium</span>
+      </div>
+      <div class="progress" aria-hidden="true"><span style="width: 50%"></span></div>
+
+      <ol class="chat">
+        <li class="msg msg-ai">
+          <span class="who">Interviewer</span>
+          <p>Let's start. What is the difference between a list and a tuple in Python,
+            and when would you choose one over the other?</p>
+        </li>
+
+        <li class="msg msg-user">
+          <span class="who">You</span>
+          <p>A list is mutable, so you can add or change items. A tuple is immutable.
+            I'd use a tuple for fixed data like coordinates, and because it's hashable
+            it can be a dictionary key.</p>
+        </li>
+
+        <li class="msg msg-ai">
+          <span class="who">Interviewer</span>
+          <span class="feedback">Strong answer</span>
+          <p>Good, and you mentioned hashability, which many people miss.</p>
+          <p>Next: how does a dictionary look up a key so quickly? What happens
+            if two keys have the same hash?</p>
+        </li>
+
+        <li class="msg msg-user">
+          <span class="who">You</span>
+          <p>It uses a hash table. The key's hash picks a slot. If two keys collide,
+            Python probes for another slot and compares the keys with <code>==</code>.</p>
+        </li>
+
+        <li class="msg msg-ai">
+          <span class="who">Interviewer</span>
+          <span class="feedback">Mostly right</span>
+          <p>Correct on probing. You could also say lookups are O(1) on average but
+            can degrade with many collisions.</p>
+          <p>Question 3: you have a list of 1 million user IDs and need to check
+            membership often. What would you do, and why?</p>
+        </li>
+      </ol>
+
+      <div class="notice" role="alert">
+        <strong>The interviewer is busy right now.</strong>
+        Your answer is kept. Please wait a moment and press Send again.
+      </div>
+
+      <form action="report.html" method="get">
+        <label for="answer">Your answer</label>
+        <textarea id="answer" name="answer">I'd convert the list to a set once, so each check is O(1) on average instead of O(n).</textarea>
+        <div class="button-row" style="margin-top: 12px">
+          <button class="button" type="submit">Send answer</button>
+          <a class="button button-quiet" href="report.html">End and see report</a>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

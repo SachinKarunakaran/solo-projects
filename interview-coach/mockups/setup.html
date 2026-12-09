@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Start an interview · AI Interview Coach</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <span class="logo-dot" aria-hidden="true"></span>
+    <a class="brand" href="setup.html">AI Interview Coach</a>
+  </header>
+
+  <main>
+    <section class="card">
+      <h1>Practise a technical interview</h1>
+      <p class="lead">Pick a topic and a level. The interviewer asks up to 6 questions,
+        one at a time, and gives you a report at the end.</p>
+
+      <form action="interview.html" method="get">
+        <div class="field">
+          <label for="topic">Topic
+            <span class="hint">For example: Python dictionaries, SQL joins, binary search.</span>
+          </label>
+          <input type="text" id="topic" name="topic" maxlength="80" required
+                 value="Python lists and dictionaries">
+          <span class="hint">1 to 80 characters.</span>
+        </div>
+
+        <fieldset class="field">
+          <legend class="field-label">Difficulty</legend>
+          <div class="segmented">
+            <input type="radio" id="easy" name="difficulty" value="Easy">
+            <label for="easy">Easy<small>Basics</small></label>
+
+            <input type="radio" id="medium" name="difficulty" value="Medium" checked>
+            <label for="medium">Medium<small>Typical round</small></label>
+
+            <input type="radio" id="hard" name="difficulty" value="Hard">
+            <label for="hard">Hard<small>Deep dive</small></label>
+          </div>
+        </fieldset>
+
+        <button class="button" type="submit">Start interview</button>
+      </form>
+    </section>
+
+    <p class="footnote">Takes about 10 to 15 minutes. Your answers are not saved after the report.</p>
+  </main>
+</body>
+</html>

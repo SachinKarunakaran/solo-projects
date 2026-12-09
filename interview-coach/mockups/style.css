@@ -1,0 +1,397 @@
+/* AI Interview Coach — shared mockup styles. No JavaScript, no libraries. */
+
+:root {
+  --bg: #f4f6f5;
+  --card: #ffffff;
+  --text: #1f2a27;
+  --muted: #5f6d68;
+  --line: #e2e7e5;
+  --accent: #1f8a5b;        /* the one green accent */
+  --accent-dark: #176c47;
+  --accent-soft: #e8f4ee;
+  --warn-bg: #fdf6e7;
+  --warn-line: #ecd9a8;
+  --warn-text: #6b5214;
+  --radius: 14px;
+  --shadow: 0 1px 3px rgba(20, 40, 30, 0.06), 0 4px 16px rgba(20, 40, 30, 0.05);
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+/* ---------- Page frame ---------- */
+
+.site-header {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 20px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 28px 24px;
+  margin-bottom: 20px;
+}
+
+h1 {
+  font-size: 26px;
+  line-height: 1.25;
+  margin: 0 0 8px;
+}
+
+h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+
+.lead {
+  color: var(--muted);
+  margin: 0 0 24px;
+}
+
+.footnote {
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  margin: 8px 0 32px;
+}
+
+/* ---------- Forms ---------- */
+
+.field { margin-bottom: 24px; }
+
+label,
+.field-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.hint {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  margin-top: 6px;
+}
+
+input[type="text"],
+textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+input[type="text"]:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+/* Easy / Medium / Hard as a segmented control, pure CSS */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label {
+  margin: 0;
+  text-align: center;
+  font-weight: 500;
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.segmented label small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.segmented input:checked + label {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.segmented input:focus-visible + label {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-block;
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: 10px;
+  padding: 14px 20px;
+  cursor: pointer;
+}
+
+.button:hover { background: var(--accent-dark); }
+
+.button-quiet {
+  color: var(--accent-dark);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.button-quiet:hover { background: var(--accent-soft); }
+
+.button-row {
+  display: flex;
+  gap: 10px;
+}
+
+.button-row .button { flex: 1; }
+
+/* ---------- Interview ---------- */
+
+.status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.status strong { color: var(--text); }
+
+.progress {
+  height: 6px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  margin: 0 0 20px;
+  list-style: none;
+}
+
+.msg {
+  max-width: 88%;
+  padding: 12px 16px;
+  border-radius: 14px;
+}
+
+.msg p { margin: 0; }
+.msg p + p { margin-top: 8px; }
+
+.msg .who {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.msg-ai {
+  align-self: flex-start;
+  background: var(--bg);
+  border-bottom-left-radius: 4px;
+}
+
+.msg-ai .who { color: var(--accent-dark); }
+
+.msg-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-bottom-right-radius: 4px;
+}
+
+.msg-user .who { color: var(--muted); }
+
+.feedback {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-dark);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin-bottom: 8px;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.92em;
+  background: rgba(31, 42, 39, 0.06);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+/* Calm notice for the "what can go wrong" messages */
+.notice {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  color: var(--warn-text);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 15px;
+  margin-bottom: 16px;
+}
+
+.notice strong { display: block; }
+
+/* ---------- Report ---------- */
+
+.score-card { text-align: center; }
+
+.score {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-dark);
+  margin: 8px 0 4px;
+}
+
+.score small {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.verdict {
+  display: inline-block;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 14px;
+  border-radius: 999px;
+  padding: 4px 14px;
+  margin: 12px 0 16px;
+}
+
+.verdict-pass {
+  color: #fff;
+  background: var(--accent);
+}
+
+.verdict-fail {
+  color: var(--text);
+  background: var(--line);
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 15px;
+  margin: 0;
+}
+
+.list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.list li + li { margin-top: 8px; }
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.tags li {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 15px;
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 480px) {
+  body { font-size: 16px; }
+  main { padding: 14px; }
+  .card { padding: 22px 18px; }
+  h1 { font-size: 23px; }
+  .msg { max-width: 94%; }
+  .score { font-size: 56px; }
+  .button-row { flex-direction: column; }
+}

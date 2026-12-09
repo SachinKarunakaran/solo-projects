@@ -1,0 +1,2 @@
+Start-Process "d:\Course_Completion\Scaler\Python_Projects\interview-coach\mockups\setup.html"
+
