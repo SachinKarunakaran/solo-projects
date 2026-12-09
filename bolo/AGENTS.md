@@ -15,23 +15,34 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 
 ## How it works
 
-1. **Capture.** The global hotkey `Ctrl+Alt+Q` grabs a screenshot around the mouse cursor (`mss` + `pynput`). The user points at the question, so the box has a little room above the cursor and most of it below, for the options. With `show_capture_box: true` in `config.yml`, the captured area is outlined for about 2 seconds after the screenshot is taken (never inside it).
-2. **Understand.** The screenshot goes to a vision LLM with a prompt that asks for strict JSON: topic, question, options, hint, `multiple` (true when the screen says more than one answer may be correct, or uses checkboxes), `answers` (every correct option), explanation and why each other option is wrong. The hint and the answer are generated together, so they stay consistent.
+1. **Capture.** Double-tapping `Q` (or the global hotkey `Ctrl+Alt+Q`) grabs a screenshot around the mouse cursor (`mss` + `pynput`). The user points at the question, so the box has a little room above the cursor and most of it below, for the options. With `show_capture_box: true` in `config.yml`, the captured area is outlined for about 2 seconds after the screenshot is taken (never inside it).
+2. **Understand.** The screenshot goes to a vision LLM with a prompt that asks for strict JSON: topic, question, options, hint, `multiple` (true when the screen says more than one answer may be correct, or uses checkboxes), `answers` (every correct option), explanation and why each other option is wrong. The hint and the answer are generated together, so they stay consistent. If a question depends on material the model cannot see (a particular spec, document or codebase), the explanation says so, so the student checks it against that material.
 3. **Coach.** A state machine releases content over time:
    `idle → loading → thinking → hint (after 15 s) → answer`
    - `Ctrl+Alt+H` shows the hint early; pressed again, it shows the answer.
    - `Ctrl+Alt+1..4` locks in a guess (A–D), then shows the answer with a correct or incorrect verdict.
    - On a **multiple-answer** question, `Ctrl+Alt+1..4` ticks and unticks options instead, and `Ctrl+Alt+A` checks the ticked set. It is correct only if it matches exactly; otherwise the answer screen lists what was missed and what should not be ticked.
-   - `Ctrl+Alt+A` shows the answer directly (or checks the ticked options).
+   - Double-tapping `A` (or `Ctrl+Alt+A`) shows the answer directly (or checks the ticked options).
+   - Double taps (`QQ`, `AA`) count only if both presses are within `DOUBLE_TAP_SECONDS` (0.4 s) with no other key between, never from a held-down key, and never while Ctrl, Alt or Win is held. The letters still reach the focused app, so in a text box `qq` or `aa` is also typed there.
    - `Ctrl+Alt+X` hides or shows the overlay.
-4. **Log.** Every answered question is appended to `study_log.csv` with: time, topic, question, guess, answer, correct, hints_used, seconds. Several options are joined with `+`, e.g. guess `A+C`, answer `A+B+D`. A question you move past without answering (a new `Ctrl+Alt+Q`) is logged with guess `skipped`.
+4. **Log.** Every answered question is appended to `study_log.csv` with: time, topic, question, guess, answer, correct, hints_used, seconds. Several options are joined with `+`, e.g. guess `A+C`, answer `A+B+D`. A question you move past without answering (a new `QQ` or `Ctrl+Alt+Q`) is logged with guess `skipped`.
 5. **Output.** `config.yml` sets `output: desktop | phone | both`. Phone output sends the same hint ladder to Telegram, in order: the question, the hint, then the answer (never the answer first). `phone` hides the side panel; the hotkeys still work on the PC. Phone output needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (run `python mcq_companion.py --telegram-setup`); without them it falls back to desktop.
+
+### Hotkeys at a glance
+
+| Keys | What it does |
+|---|---|
+| `Q` `Q` (double-tap) or `Ctrl+Alt+Q` | Capture the question around the mouse |
+| `Ctrl+Alt+H` | Show the hint now; press again for the answer |
+| `Ctrl+Alt+1..4` | Guess A–D (single answer) or tick/untick A–D (multiple answers) |
+| `A` `A` (double-tap) or `Ctrl+Alt+A` | Show the answer, or check the ticked options |
+| `Ctrl+Alt+X` | Hide or show the side panel |
 
 ## Architecture
 
 | Part | Tech | Notes |
 |---|---|---|
-| Hotkeys | `pynput.keyboard.GlobalHotKeys` | Runs in its own thread; works while another app has focus |
+| Hotkeys | `pynput.keyboard.GlobalHotKeys` + `Listener` | Ctrl+Alt hotkeys and the `QQ`/`AA` double taps (`DoubleTap` class) each run in their own thread; they work while another app has focus |
 | Capture | `mss`, `pynput.mouse` | Picks the monitor under the cursor; downscales to at most 1500 px |
 | LLM | OpenAI (default) or Anthropic | `PROVIDER` setting; both return the same JSON shape |
 | Overlay UI | `tkinter` | Topmost, semi-transparent; must stay on the main thread |
@@ -54,6 +65,7 @@ Top of `mcq_companion.py`:
 - `LOG_FILE`: progress log path
 - `DOCK_SIDE`: `"right"` or `"left"` edge of the main screen
 - `PANEL_W`: panel width at 100% display scaling
+- `DOUBLE_TAP_SECONDS`: how fast the two taps of `QQ` / `AA` must be
 
 ## Running
 

@@ -6,6 +6,8 @@ capture hotkey, and a small always-on-top window gives you hints first and
 the answer only when you ask for it (or after you lock in a guess).
 
 Hotkeys (Ctrl+Alt on Windows/Linux, Ctrl+Option on Mac):
+    Q Q          (double-tap) capture the question around the mouse; Ctrl+Alt+Q also works
+    A A          (double-tap) show the answer / check your ticks; Ctrl+Alt+A also works
     Ctrl+Alt+Q   capture the question around the mouse
     Ctrl+Alt+H   show the hint now (press again for the answer)
     Ctrl+Alt+1-4 lock in your guess (A-D), then see the answer
@@ -54,6 +56,7 @@ HINT_AFTER = 15               # seconds of thinking before the hint
 LOG_FILE = "study_log.csv"
 DOCK_SIDE = "right"           # side panel position on the main screen: "right" or "left"
 PANEL_W = 440                 # panel width at 100% display scaling (grows with scaling)
+DOUBLE_TAP_SECONDS = 0.4      # QQ / AA: both taps within this time, no other key between
 
 PROMPT = """You are a patient tutor helping a student practise multiple-choice questions.
 The image is a screenshot around the student's mouse. Find the ONE multiple-choice
@@ -441,6 +444,55 @@ class SidePanel:
 
 
 # ---------------- overlay app ----------------
+class DoubleTap:
+    """Calls an action when a plain letter key is tapped twice quickly, e.g. Q Q.
+
+    The letters still reach the app you are in (Bolo can't block them), so this
+    is strict to avoid accidents: both taps within DOUBLE_TAP_SECONDS, no other
+    key in between, a held-down key (auto-repeat) never counts, and nothing
+    counts while Ctrl, Alt or Win is held (so Ctrl+Alt+Q Q doesn't fire twice)."""
+
+    MODIFIERS = {keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r,
+                 keyboard.Key.alt, keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt_gr,
+                 keyboard.Key.cmd, keyboard.Key.cmd_l, keyboard.Key.cmd_r}
+
+    def __init__(self, actions: dict, window: float = DOUBLE_TAP_SECONDS, clock=time.monotonic):
+        self.actions = {k.lower(): v for k, v in actions.items()}
+        self.window, self.clock = window, clock
+        self.last_char, self.last_time = None, 0.0
+        self.held = None          # the key that is down right now (to spot auto-repeat)
+        self.mods_down = set()
+
+    @staticmethod
+    def _id(key):
+        vk = getattr(key, "vk", None) or getattr(getattr(key, "value", None), "vk", None)
+        return vk if vk is not None else str(key)
+
+    def on_press(self, key):
+        if key in self.MODIFIERS:
+            self.mods_down.add(key)
+        key_id = self._id(key)
+        if key_id == self.held:
+            return                # auto-repeat from holding the key down
+        self.held = key_id
+        char = getattr(key, "char", None)
+        char = char.lower() if isinstance(char, str) and len(char) == 1 else None
+        if self.mods_down or char not in self.actions:
+            self.last_char = None  # any other key breaks the double tap
+            return
+        now = self.clock()
+        if char == self.last_char and now - self.last_time <= self.window:
+            self.last_char = None
+            self.actions[char]()
+        else:
+            self.last_char, self.last_time = char, now
+
+    def on_release(self, key):
+        self.mods_down.discard(key)
+        if self._id(key) == self.held:
+            self.held = None
+
+
 class Companion:
     def __init__(self):
         self.events = queue.Queue()
@@ -469,13 +521,13 @@ class Companion:
         self.body = tk.Text(self.root, wrap="word", fg="#cdd6f4", bg="#1e1e2e",
                             font=("Segoe UI", 10), relief="flat", height=16)
         self.body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-        self.show("Ready", "Hover over a question and press Ctrl+Alt+Q.")
+        self.show("Ready", "Hover over a question and double-tap Q (or Ctrl+Alt+Q).")
         self.panel = SidePanel(self.root)
         if self.desktop:
             self.panel.dock()
         else:
             self.root.withdraw()  # phone only: no panel, no screen space taken
-            self.to_phone("Study Companion is running. Hover over a question and press Ctrl+Alt+Q.")
+            self.to_phone("Study Companion is running. Hover over a question and double-tap Q (or Ctrl+Alt+Q).")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.report_callback_exception = self.on_tk_error   # lets Ctrl+C quit
 
@@ -522,11 +574,11 @@ class Companion:
         after_hint = self.stage == "hint"
         if self.data.get("multiple"):
             ticked = f"Ticked: {self.picks_text() or 'nothing yet'}\n"
-            return ticked + "Ctrl+Alt+1-4 tick/untick  |  A check (or see the answer)" + (
+            return ticked + "Ctrl+Alt+1-4 tick/untick  |  AA check (or see the answer)" + (
                 "" if after_hint else "  |  H hint now")
         if after_hint:
-            return "Ctrl+Alt+1-4 to guess  |  H or A to see the answer"
-        return "Ctrl+Alt+1-4 to guess  |  H hint now  |  A answer"
+            return "Ctrl+Alt+1-4 to guess  |  H or AA to see the answer"
+        return "Ctrl+Alt+1-4 to guess  |  H hint now  |  AA answer"
 
     def options_text(self):
         return "\n".join(f"{o['label']}. {o['text']}" for o in self.data.get("options", []))
@@ -540,8 +592,8 @@ class Companion:
                     getattr(self, "on_" + kind)(*args)
                 except Exception as e:  # never let one bad event stop the loop
                     self.stage = "idle"
-                    self.show("Something went wrong", f"{e}\n\nPress Ctrl+Alt+Q to try again.")
-                    self.to_phone(f"Something went wrong: {e}\nPress Ctrl+Alt+Q to try again.")
+                    self.show("Something went wrong", f"{e}\n\nPress QQ to try again.")
+                    self.to_phone(f"Something went wrong: {e}\nPress QQ to try again.")
         except queue.Empty:
             pass
         finally:
@@ -579,7 +631,7 @@ class Companion:
         if data is None:
             self.stage = "idle"
             self.show("No question found", "Move the mouse over the question and try again.")
-            self.to_phone("No question found. Move the mouse over the question and press Ctrl+Alt+Q again.")
+            self.to_phone("No question found. Move the mouse over the question and press QQ again.")
             return
         self.data, self.guess, self.hints_used, self.picks = data, None, 0, set()
         self.stage, self.started = "thinking", time.time()
@@ -605,10 +657,10 @@ class Companion:
         if not (self.data and self.stage in ("thinking", "hint")):
             return
         if self.data["multiple"]:
-            # tick or untick; Ctrl+Alt+A checks the ticked options
+            # tick or untick; AA (or Ctrl+Alt+A) checks the ticked options
             self.picks ^= {label}
             self.render()
-            self.to_phone(f"Ticked: {self.picks_text() or 'nothing'}  (Ctrl+Alt+A to check)")
+            self.to_phone(f"Ticked: {self.picks_text() or 'nothing'}  (AA to check)")
         else:
             self.guess = label
             self.on_answer()
@@ -645,7 +697,7 @@ class Companion:
                     self.render()   # update the countdown
         except Exception as e:
             self.stage = "idle"
-            self.show("Something went wrong", f"{e}\n\nPress Ctrl+Alt+Q to try again.")
+            self.show("Something went wrong", f"{e}\n\nPress QQ to try again.")
         finally:
             self.root.after(1000, self.tick)
 
@@ -661,7 +713,7 @@ class Companion:
             self.show("Hint", head + "HINT\n" + d["hint"] + "\n\n" + self.keys_text())
         elif self.stage == "answer":
             status, body = self.answer_view()
-            self.show(status, body + "\n\nCtrl+Alt+Q for the next question")
+            self.show(status, body + "\n\nQQ for the next question")
 
     def answer_view(self):
         """(status line, body) for the answer screen; also what goes to Telegram."""
@@ -718,10 +770,14 @@ class Companion:
             hotkeys[f"<ctrl>+<alt>+{i}"] = (lambda l=label: put(("guess", l)))
         listener = keyboard.GlobalHotKeys(hotkeys)
         listener.start()          # runs in its own thread
+        taps = DoubleTap({"q": lambda: put(("capture",)), "a": lambda: put(("answer",))})
+        tap_listener = keyboard.Listener(on_press=taps.on_press, on_release=taps.on_release)
+        tap_listener.start()      # QQ / AA, also in its own thread
         try:
             self.root.mainloop()  # UI stays on the main thread
         finally:
             listener.stop()
+            tap_listener.stop()
             telegram_flush()
             try:
                 self.panel.undock()   # also on Ctrl+C or a crash
