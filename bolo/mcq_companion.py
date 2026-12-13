@@ -43,6 +43,7 @@ import urllib.request
 from datetime import datetime
 
 import mss
+import question_finder
 from PIL import Image
 from pynput import keyboard, mouse
 
@@ -87,9 +88,13 @@ that the student should check it against that material.
 If no multiple-choice question is visible, reply {"found": false}."""
 
 # ---------------- capture ----------------
-def capture_around_mouse() -> tuple[Image.Image, dict]:
-    """Screenshot the box around the mouse. Returns the image and the box
-    (left, top, width, height in screen pixels) so it can be outlined."""
+def capture_around_mouse(smart: bool = False) -> tuple[Image.Image, dict, str]:
+    """Screenshot the question around the mouse. Returns the image, the box
+    (left, top, width, height in screen pixels) so it can be outlined, and the
+    OCR text ("" when the fixed box was used).
+
+    smart=True reads the screen with OCR and crops to the question block under
+    the mouse; if that fails, the fixed BOX_W x BOX_H box is used instead."""
     x, y = mouse.Controller().position
     with mss.mss() as sct:
         # pick the monitor the cursor is on
@@ -99,6 +104,17 @@ def capture_around_mouse() -> tuple[Image.Image, dict]:
              and m["top"] <= y < m["top"] + m["height"]),
             sct.monitors[1],
         )
+        if smart:
+            try:
+                found = question_finder.find_question_block(sct, mon, int(x), int(y))
+            except Exception as e:
+                print(f"Smart capture failed ({e}): using the fixed box.")
+                found = None
+            if found:
+                img, box, text = found
+                img.thumbnail((1500, 1500))
+                return img, box, text
+            print("Smart capture found no question block: using the fixed box.")
         w, h = min(BOX_W, mon["width"]), min(BOX_H, mon["height"])
         left = int(x - w / 2)
         top = int(y - h * CURSOR_FROM_TOP)
@@ -108,7 +124,7 @@ def capture_around_mouse() -> tuple[Image.Image, dict]:
         shot = sct.grab(box)
         img = Image.frombytes("RGB", shot.size, shot.rgb)
     img.thumbnail((1500, 1500))  # keeps cost down on high-res screens
-    return img, box
+    return img, box, ""
 
 
 # ---------------- LLM ----------------
@@ -164,8 +180,12 @@ def normalize(data) -> dict | None:
     return clean
 
 
-def ask_llm(img: Image.Image) -> dict:
+def ask_llm(img: Image.Image, ocr_text: str = "") -> dict:
     b64 = _to_b64(img)
+    prompt = PROMPT
+    if ocr_text:
+        prompt += ("\n\nThe image is already cropped to the question. Text read from it by OCR "
+                   "(may contain mistakes, trust the image where they differ):\n" + ocr_text)
     if PROVIDER == "openai":
         from openai import OpenAI
         client = OpenAI()  # reads OPENAI_API_KEY
@@ -176,7 +196,7 @@ def ask_llm(img: Image.Image) -> dict:
             messages=[{
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": PROMPT},
+                    {"type": "text", "text": prompt},
                     {"type": "image_url",
                      "image_url": {"url": f"data:image/png;base64,{b64}", "detail": "high"}},
                 ],
@@ -194,7 +214,7 @@ def ask_llm(img: Image.Image) -> dict:
             "content": [
                 {"type": "image",
                  "source": {"type": "base64", "media_type": "image/png", "data": b64}},
-                {"type": "text", "text": PROMPT},
+                {"type": "text", "text": prompt},
             ],
         }],
     )
@@ -278,21 +298,21 @@ def load_output() -> str:
     return output
 
 
-def load_show_capture_box() -> bool:
-    """Read `show_capture_box` from config.yml (true or false). Off if missing."""
+def load_flag(name: str, label: str) -> bool:
+    """Read a true/false setting from config.yml. Off if missing or invalid."""
     try:
         import yaml
         with open(CONFIG_FILE, encoding="utf-8") as f:
-            value = (yaml.safe_load(f) or {}).get("show_capture_box", False)
+            value = (yaml.safe_load(f) or {}).get(name, False)
     except FileNotFoundError:
         return False
     except Exception as e:
-        print(f"Could not read config.yml ({e}): capture box outline off.")
+        print(f"Could not read config.yml ({e}): {label} off.")
         return False
     if not isinstance(value, bool):
-        print(f"config.yml: show_capture_box must be true or false, got '{value}': using false.")
+        print(f"config.yml: {name} must be true or false, got '{value}': using false.")
         return False
-    print(f"Capture box outline: {'on' if value else 'off'}")
+    print(f"{label}: {'on' if value else 'off'}")
     return value
 
 
@@ -506,7 +526,8 @@ class Companion:
         self.desktop = output in ("desktop", "both")
         self.phone = output in ("phone", "both")
         self.visible = self.desktop
-        self.show_capture_box = load_show_capture_box()
+        self.show_capture_box = load_flag("show_capture_box", "Capture box outline")
+        self.smart_capture = load_flag("smart_capture", "Smart capture (OCR)")
 
         self.root = tk.Tk()
         self.capture_flash = CaptureBoxFlash(self.root)
@@ -615,10 +636,10 @@ class Companion:
 
     def worker(self):
         try:
-            img, box = capture_around_mouse()
+            img, box, ocr_text = capture_around_mouse(self.smart_capture)
             if self.show_capture_box:
                 self.events.put(("captured", box))   # drawn on the UI thread
-            data = ask_llm(img)
+            data = ask_llm(img, ocr_text)
             self.events.put(("loaded", data))
         except Exception as e:  # network, key, parsing
             self.events.put(("error", str(e)))

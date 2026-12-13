@@ -13,3 +13,10 @@ output: desktop
 #   true  - show the outline
 #   false - don't show it
 show_capture_box: true
+
+# Find the question by reading the screen (Windows OCR) instead of using a fixed
+# box: the capture is cropped to the question and options under the mouse.
+# If no question block is found it falls back to the fixed box.
+#   true  - smart capture
+#   false - fixed box (BOX_W x BOX_H in mcq_companion.py)
+smart_capture: true

@@ -15,7 +15,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 
 ## How it works
 
-1. **Capture.** Double-tapping `Q` (or the global hotkey `Ctrl+Alt+Q`) grabs a screenshot around the mouse cursor (`mss` + `pynput`). The user points at the question, so the box has a little room above the cursor and most of it below, for the options. With `show_capture_box: true` in `config.yml`, the captured area is outlined for about 2 seconds after the screenshot is taken (never inside it).
+1. **Capture.** Double-tapping `Q` (or the global hotkey `Ctrl+Alt+Q`) grabs a screenshot around the mouse cursor (`mss` + `pynput`). The user points at the question, so the box has a little room above the cursor and most of it below, for the options. With `smart_capture: true` (default in `config.yml`), `question_finder.py` OCRs the monitor under the cursor (Windows OCR via `winrt`), takes the text line nearest the mouse, grows the block up and down until a gap of more than ~2.6 line heights, and crops to it; the OCR text is sent to the LLM alongside the image. If OCR finds no block it falls back to the fixed box. With `show_capture_box: true` in `config.yml`, the captured area is outlined for about 2 seconds after the screenshot is taken (never inside it).
 2. **Understand.** The screenshot goes to a vision LLM with a prompt that asks for strict JSON: topic, question, options, hint, `multiple` (true when the screen says more than one answer may be correct, or uses checkboxes), `answers` (every correct option), explanation and why each other option is wrong. The hint and the answer are generated together, so they stay consistent. If a question depends on material the model cannot see (a particular spec, document or codebase), the explanation says so, so the student checks it against that material.
 3. **Coach.** A state machine releases content over time:
    `idle → loading → thinking → hint (after 15 s) → answer`
@@ -54,7 +54,7 @@ All code is currently in `mcq_companion.py`.
 
 ## Settings
 
-`config.yml`: `output` (`desktop`, `phone` or `both`) and `show_capture_box` (`true` or `false`). Restart after changing it.
+`config.yml`: `output` (`desktop`, `phone` or `both`), `show_capture_box` and `smart_capture` (`true` or `false`). Restart after changing it.
 
 Top of `mcq_companion.py`:
 
