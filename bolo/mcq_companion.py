@@ -51,7 +51,7 @@ from pynput import keyboard, mouse
 PROVIDER = "openai"                 # "openai" or "anthropic"
 OPENAI_MODEL = "gpt-4o-mini"        # any vision-capable OpenAI model works
 CLAUDE_MODEL = "claude-sonnet-5-5"
-BOX_W, BOX_H = 1100, 700      # capture area around the mouse (pixels)
+BOX_W, BOX_H = 1200, 800      # capture area around the mouse (pixels)
 CURSOR_FROM_TOP = 0.1         # point at the question: a little room above, most of the box below for the options
 HINT_AFTER = 15               # seconds of thinking before the hint
 LOG_FILE = "study_log.csv"
@@ -85,6 +85,8 @@ The hint must not reveal which options, or how many, are correct.
 If the question is about specific material you cannot see (a particular spec, document or
 codebase), answer from what is visible and general knowledge, and say in the explanation
 that the student should check it against that material.
+Use ONLY the options actually visible in the image: never invent, guess or complete options.
+If the question is visible but its options are not (cut off or missing), reply {"found": false}.
 If no multiple-choice question is visible, reply {"found": false}."""
 
 # ---------------- capture ----------------

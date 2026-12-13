@@ -19,4 +19,4 @@ show_capture_box: true
 # If no question block is found it falls back to the fixed box.
 #   true  - smart capture
 #   false - fixed box (BOX_W x BOX_H in mcq_companion.py)
-smart_capture: true
+smart_capture: false

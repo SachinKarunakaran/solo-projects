@@ -9,14 +9,17 @@ sit in the same column. The allowed gap adapts to the page's own spacing, and
 lines that look like answer options (A., (B), radio glyphs) always join the block.
 """
 import asyncio
+import os
 import re
 
 from PIL import Image
 
 GAP_FACTOR = 2.6      # a vertical gap bigger than this many line heights ends the block
 MAX_GAP = 7.0         # the limit never grows past this many line heights
-PAD_X, PAD_Y = 70, 24  # pixels around the block (left padding keeps radio buttons / checkboxes)
+PAD_X, PAD_Y = 120, 60  # pixels around the block (left padding keeps radio buttons / checkboxes)
 MIN_LINES = 2
+MIN_W, MIN_H = 1200, 800   # the crop is never smaller than this (extra room goes below: that is where the options are)
+DEBUG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "last_capture_debug.png")
 MAX_UP = 12            # most lines kept above the line nearest the mouse (the user points at the question)
 _engine = None
 
@@ -129,7 +132,33 @@ def find_question_block(sct, mon: dict, x: int, y: int):
     t = max(0, int(min(ln["t"] for ln in block)) - PAD_Y)
     r = min(shot.width, int(max(ln["r"] for ln in block)) + PAD_X)
     b = min(shot.height, int(max(ln["b"] for ln in block)) + PAD_Y)
-    img = Image.frombytes("RGB", shot.size, shot.rgb).crop((l, t, r, b))
+    # grow a small block to a minimum size, mostly downwards, and keep it on the screen
+    if r - l < MIN_W:
+        extra = MIN_W - (r - l)
+        l, r = max(0, l - extra // 2), min(shot.width, r + extra - extra // 2)
+    if b - t < MIN_H:
+        extra = MIN_H - (b - t)
+        t, b = max(0, t - int(extra * 0.2)), min(shot.height, b + int(extra * 0.8))
+    full = Image.frombytes("RGB", shot.size, shot.rgb)
+    _save_debug(full, lines, block, (l, t, r, b))
+    img = full.crop((l, t, r, b))
     box = {"left": mon["left"] + l, "top": mon["top"] + t, "width": r - l, "height": b - t}
     text = "\n".join(ln["text"] for ln in sorted(block, key=lambda ln: (ln["t"], ln["l"])))
     return img, box, text
+
+
+def _save_debug(full: Image.Image, lines, block, crop):
+    """Save the screenshot with every OCR line boxed in grey, the chosen block in
+    red and the final crop in green, so a bad capture can be understood."""
+    try:
+        from PIL import ImageDraw
+        img = full.copy()
+        d = ImageDraw.Draw(img)
+        for ln in lines:
+            d.rectangle((ln["l"], ln["t"], ln["r"], ln["b"]), outline="#999999")
+        for ln in block:
+            d.rectangle((ln["l"], ln["t"], ln["r"], ln["b"]), outline="red", width=2)
+        d.rectangle(crop, outline="#00aa00", width=4)
+        img.save(DEBUG_FILE)
+    except Exception as e:
+        print("Could not save the debug capture:", e)
