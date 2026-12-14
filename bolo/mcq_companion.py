@@ -61,18 +61,20 @@ DOUBLE_TAP_SECONDS = 0.4      # QQ / AA: both taps within this time, no other ke
 
 PROMPT = """You are a patient tutor helping a student practise multiple-choice questions.
 The image is a screenshot around the student's mouse. Find the ONE multiple-choice
-question in it. Ignore menus, tabs, notifications, timers and any other text.
+question in it, together with any code, table, chart or passage it refers to (read it
+carefully: the answer depends on it). Ignore menus, tabs, notifications, timers and other text.
 
 Reply with JSON only, no other text, in exactly this shape:
 {
   "found": true,
   "topic": "short topic name",
   "question": "the question in one line",
+  "context": "everything the question refers to, copied exactly: code, a table, chart values, a passage or a diagram's labels. Keep line breaks and indentation. Empty string if the question stands alone.",
   "options": [{"label": "A", "text": "..."}, {"label": "B", "text": "..."}],
-  "hint": "2-4 lines, like a good tutor: name the key concept or rule being tested, then give one concrete nudge on how to apply it to THIS question (what to check, compute or compare). You may rule out at most one clearly wrong option. Never state, point to or strongly imply the correct option.",
+  "hint": "2-3 lines giving a DIRECTION, the way to approach this question, not its answer. Start with the approach or pattern in a few words (for code: e.g. sliding window, two pointers, prefix sum, recursion, nested loops; for other questions: the rule, formula or concept to apply), then say which way to look, such as what to trace, count, compute or compare in THIS question. Never state, point to or strongly imply the correct option. If the options themselves are approaches or patterns, do not name one: describe how to decide between them instead.",
   "multiple": false,
   "answers": ["A"],
-  "explanation": "3-5 lines: why the correct option(s) are right.",
+  "explanation": "3-5 lines: why the correct option(s) are right. When the question uses code or data, show the working with the actual values or lines from it.",
   "why_others_wrong": {"B": "one line", "C": "one line"}
 }
 Label options A, B, C, D in the order shown, even if the screen uses 1-4 or none.
@@ -168,6 +170,7 @@ def normalize(data) -> dict | None:
     clean = {
         "topic": text("topic"),
         "question": text("question"),
+        "context": text("context"),
         "options": options,
         "hint": text("hint") or "(no hint available)",
         "answers": answers,                    # every correct option, e.g. ["A", "B", "D"]
@@ -617,7 +620,8 @@ class Companion:
     def question_text(self):
         d = self.data
         more = "\n(More than one answer may be correct.)" if d.get("multiple") else ""
-        return f"[{d.get('topic', '')}]\n{d.get('question', '')}{more}\n\n{self.options_text()}"
+        ctx = f"\n\n{d['context']}" if d.get("context") else ""
+        return f"[{d.get('topic', '')}]\n{d.get('question', '')}{ctx}{more}\n\n{self.options_text()}"
 
     def picks_text(self):
         return ", ".join(sorted(self.picks))

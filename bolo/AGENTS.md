@@ -10,7 +10,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 
 - This is a **study tool for practice questions and assignments where help is allowed**. 
 - The **answer is never shown first**. The hint comes before the answer, unless the user explicitly asks for it (hotkey) or locks in a guess.
-- There is **one hint**, and it must not reveal the answer. It names the key concept and gives one concrete nudge on how to apply it to the question; it may rule out at most one clearly wrong option.
+- There is **one hint**, and it must not reveal the answer. It gives a direction: the approach or pattern in a few words (e.g. sliding window, two pointers, nested loops), then which way to look in this question (what to trace, count or compare). If the options are themselves patterns, it does not name one.
 - **API keys come from environment variables only** (optionally loaded from a `.env` file in this folder or a parent folder). Never hard-code keys or commit them.
 
 ## How it works
