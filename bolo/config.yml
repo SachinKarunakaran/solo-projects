@@ -20,3 +20,9 @@ show_capture_box: true
 #   true  - smart capture
 #   false - fixed box (BOX_W x BOX_H in mcq_companion.py)
 smart_capture: false
+
+# Start Bolo automatically when you sign in to Windows (no console window).
+# It takes effect the next time Bolo runs: run it once after changing this.
+#   true  - add Bolo to Windows startup
+#   false - remove it
+start_with_windows: false

@@ -54,7 +54,7 @@ All code is currently in `mcq_companion.py`.
 
 ## Settings
 
-`config.yml`: `output` (`desktop`, `phone` or `both`), `show_capture_box` and `smart_capture` (`true` or `false`). Restart after changing it.
+`config.yml`: `output` (`desktop`, `phone` or `both`), `show_capture_box`, `smart_capture` and `start_with_windows` (`true` or `false`). Restart after changing it. `start_with_windows` adds or removes Bolo's entry in the per-user Windows Run key each time Bolo starts (it runs with `pythonw.exe`, so no console window); run Bolo once after changing it.
 
 Top of `mcq_companion.py`:
 

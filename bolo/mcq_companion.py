@@ -54,7 +54,7 @@ CLAUDE_MODEL = "claude-sonnet-5-5"
 BOX_W, BOX_H = 1200, 800      # capture area around the mouse (pixels)
 CURSOR_FROM_TOP = 0.1         # point at the question: a little room above, most of the box below for the options
 HINT_AFTER = 15               # seconds of thinking before the hint
-LOG_FILE = "study_log.csv"
+LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "study_log.csv")
 DOCK_SIDE = "right"           # side panel position on the main screen: "right" or "left"
 PANEL_W = 440                 # panel width at 100% display scaling (grows with scaling)
 DOUBLE_TAP_SECONDS = 0.4      # QQ / AA: both taps within this time, no other key between
@@ -316,6 +316,36 @@ def load_flag(name: str, label: str) -> bool:
         return False
     print(f"{label}: {'on' if value else 'off'}")
     return value
+
+
+def apply_autostart(enabled: bool):
+    """Make Bolo start when you sign in to Windows (or stop doing so), to match
+    `start_with_windows` in config.yml. Uses the per-user Run key: no admin
+    rights needed, and only Bolo's own entry is added or removed."""
+    if sys.platform != "win32":
+        if enabled:
+            print("start_with_windows only works on Windows: ignored.")
+        return
+    import winreg
+    name = "BoloStudyCompanion"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Run",
+                            0, winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE) as key:
+            if enabled:
+                # pythonw.exe runs without a console window.
+                exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+                if not os.path.exists(exe):
+                    exe = sys.executable
+                script = os.path.abspath(__file__)
+                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{exe}" "{script}"')
+            else:
+                try:
+                    winreg.DeleteValue(key, name)
+                except FileNotFoundError:
+                    pass
+    except OSError as e:
+        print(f"Could not update the Windows startup entry: {e}")
 
 
 CAPTURE_BOX_SECONDS = 2
@@ -849,5 +879,6 @@ if __name__ == "__main__":
     if "--telegram-setup" in sys.argv:
         telegram_setup()
         sys.exit()
+    apply_autostart(load_flag("start_with_windows", "Start with Windows"))
     make_dpi_aware()
     Companion().run()
