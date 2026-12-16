@@ -44,6 +44,7 @@ from datetime import datetime
 
 import mss
 import question_finder
+import touchbar
 from PIL import Image
 from pynput import keyboard, mouse
 
@@ -277,12 +278,12 @@ def telegram_send(text: str):
 
 # ---------------- config.yml ----------------
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.yml")
-OUTPUTS = ("desktop", "phone", "both")
+OUTPUTS = ("desktop", "phone", "both", "touchbar")
 
 
 def load_output() -> str:
-    """Read `output` from config.yml: desktop, phone or both. Falls back to
-    desktop if the file, the setting or Telegram is missing."""
+    """Read `output` from config.yml: desktop, phone, both or touchbar. Falls back
+    to desktop if the file, the setting, Telegram or the Touch Bar is missing."""
     output = "desktop"
     try:
         import yaml
@@ -295,10 +296,15 @@ def load_output() -> str:
     if output not in OUTPUTS:
         print(f"config.yml: output must be one of {', '.join(OUTPUTS)}, got '{output}': using desktop.")
         output = "desktop"
-    if output != "desktop" and not telegram_ready():
+    if output in ("phone", "both") and not telegram_ready():
         print("config.yml asks for phone output, but Telegram is not set up "
               "(run --telegram-setup): using desktop.")
         output = "desktop"
+    if output == "touchbar":
+        bar = touchbar.TouchBar()
+        if not bar.available:
+            output = "phone" if telegram_ready() else "desktop"
+            print(f"config.yml asks for touchbar output, but: {bar.reason} Using {output}.")
     print(f"Output: {output}")
     return output
 
@@ -560,6 +566,7 @@ class Companion:
         output = load_output()
         self.desktop = output in ("desktop", "both")
         self.phone = output in ("phone", "both")
+        self.bar = touchbar.TouchBar() if output == "touchbar" else None
         self.visible = self.desktop
         self.show_capture_box = load_flag("show_capture_box", "Capture box outline")
         self.smart_capture = load_flag("smart_capture", "Smart capture (OCR)")
@@ -582,8 +589,9 @@ class Companion:
         if self.desktop:
             self.panel.dock()
         else:
-            self.root.withdraw()  # phone only: no panel, no screen space taken
+            self.root.withdraw()  # phone / Touch Bar only: no panel, no screen space taken
             self.to_phone("Study Companion is running. Hover over a question and double-tap Q (or Ctrl+Alt+Q).")
+            self.to_bar("Bolo is ready. Hover over a question and double-tap Q.")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.report_callback_exception = self.on_tk_error   # lets Ctrl+C quit
 
@@ -592,6 +600,8 @@ class Companion:
 
     def quit(self):
         self.panel.undock()       # give the screen space back
+        if self.bar:
+            self.bar.hide()
         self.root.destroy()
 
     def on_tk_error(self, exc, val, tb):
@@ -616,6 +626,19 @@ class Companion:
     def to_phone(self, text):
         if self.phone:
             telegram_send(text)
+
+    def to_bar(self, text):
+        """Short text for the Touch Bar (it is one thin line, paged with < >)."""
+        if self.bar:
+            self.bar.show(text)
+            if not self.bar.available:   # the Touch Bar failed while running: use Telegram
+                self.bar = None
+                if telegram_ready():
+                    self.phone = True
+                    telegram_send(text)
+
+    def bar_topic(self):
+        return f"[{self.data.get('topic', '')}] "
 
     def question_text(self):
         d = self.data
@@ -651,6 +674,7 @@ class Companion:
                     self.stage = "idle"
                     self.show("Something went wrong", f"{e}\n\nPress QQ to try again.")
                     self.to_phone(f"Something went wrong: {e}\nPress QQ to try again.")
+                    self.to_bar(f"Something went wrong: {e}. Press QQ to try again.")
         except queue.Empty:
             pass
         finally:
@@ -668,6 +692,7 @@ class Companion:
         self.stage = "loading"
         self.capture_flash.hide()   # an old outline must not end up in the new screenshot
         self.show("Reading question...", "")
+        self.to_bar("Reading question...")
         threading.Thread(target=self.worker, daemon=True).start()
 
     def worker(self):
@@ -689,22 +714,26 @@ class Companion:
             self.stage = "idle"
             self.show("No question found", "Move the mouse over the question and try again.")
             self.to_phone("No question found. Move the mouse over the question and press QQ again.")
+            self.to_bar("No question found. Move the mouse over it and press QQ.")
             return
         self.data, self.guess, self.hints_used, self.picks = data, None, 0, set()
         self.stage, self.started = "thinking", time.time()
         self.render()
         self.to_phone(f"{self.question_text()}\n\nThink it through. Hint in {HINT_AFTER}s.\n"
                       + self.keys_text())
+        self.to_bar(f"{self.bar_topic()}{self.data['question']}  Think it through: hint in {HINT_AFTER}s.")
 
     def on_error(self, msg):
         self.stage = "idle"
         self.show("Error", msg)
         self.to_phone(f"Error: {msg}")
+        self.to_bar(f"Error: {msg}")
 
     def on_next(self):
         if self.stage == "thinking":
             self.stage, self.hints_used = "hint", 1
             self.to_phone(f"HINT\n{self.data['hint']}\n\n" + self.keys_text())
+            self.to_bar("HINT: " + self.data["hint"])
         elif self.stage == "hint":
             self.on_answer()
             return
@@ -718,6 +747,7 @@ class Companion:
             self.picks ^= {label}
             self.render()
             self.to_phone(f"Ticked: {self.picks_text() or 'nothing'}  (AA to check)")
+            self.to_bar(f"Ticked: {self.picks_text() or 'nothing'}  (AA to check)")
         else:
             self.guess = label
             self.on_answer()
@@ -732,8 +762,13 @@ class Companion:
         self.log()
         status, body = self.answer_view()
         self.to_phone(f"{status}\n\n{body}")
+        d = self.data
+        self.to_bar(f"{status}. ANSWER: {', '.join(d['answers'])}. {d.get('explanation', '')}")
 
     def on_toggle(self):
+        if self.bar:              # Touch Bar: close it (the next message brings it back)
+            self.bar.hide()
+            return
         if not self.desktop:      # phone only: there is no panel to show
             return
         self.visible = not self.visible

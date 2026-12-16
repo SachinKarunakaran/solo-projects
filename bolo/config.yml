@@ -4,15 +4,16 @@
 #   desktop  - side panel on the screen only
 #   phone    - Telegram only (no panel; hotkeys still work on the PC)
 #   both     - side panel and Telegram
+#   touchbar - MacBook Touch Bar only (run Bolo on the Mac: pip install -r requirements.txt)
 # phone and both need TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
 # (run: python mcq_companion.py --telegram-setup). Without them it uses desktop.
-output: desktop
+output: phone
 
 # Briefly outline the area that was captured after each Ctrl+Alt+Q (about 2 s),
 # so you can check the whole question and all options were inside it.
 #   true  - show the outline
 #   false - don't show it
-show_capture_box: true
+show_capture_box: false
 
 # Find the question by reading the screen (Windows OCR) instead of using a fixed
 # box: the capture is cropped to the question and options under the mouse.
@@ -25,4 +26,4 @@ smart_capture: false
 # It takes effect the next time Bolo runs: run it once after changing this.
 #   true  - add Bolo to Windows startup
 #   false - remove it
-start_with_windows: false
+start_with_windows: true
