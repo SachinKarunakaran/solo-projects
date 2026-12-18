@@ -45,7 +45,7 @@ chat_delay: 1.5
 #   openai     - OpenAI API (OPENAI_API_KEY in .env)
 #   anthropic  - Claude API (ANTHROPIC_API_KEY in .env)
 #   claude_cli - Claude Code on your own Claude login: no API key, about 5-10 s per question
-provider: claude_cli
+provider: openai
 # claude_cli only. Leave claude_path out to auto-find Claude Code (PATH, then the VS Code extension).
 # claude_path: C:\path\to\claude.exe
 claude_cli_model: claude-sonnet-5-5
