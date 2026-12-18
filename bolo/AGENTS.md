@@ -37,6 +37,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 | `Ctrl+Alt+1..4` | Guess A–D (single answer) or tick/untick A–D (multiple answers) |
 | `A` `A` (double-tap) or `Ctrl+Alt+A` | Show the answer, or check the ticked options |
 | `Ctrl+Alt+X` | Hide or show the side panel |
+| `C` `C` (double-tap) or `Ctrl+Alt+C` | Send the capture to the claude.ai chat window (Windows): copies the image, focuses the window titled `chat_window`, pastes it. The reply stays in the chat |
 
 ## Architecture
 
@@ -44,7 +45,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 |---|---|---|
 | Hotkeys | `pynput.keyboard.GlobalHotKeys` + `Listener` | Ctrl+Alt hotkeys and the `QQ`/`AA` double taps (`DoubleTap` class) each run in their own thread; they work while another app has focus |
 | Capture | `mss`, `pynput.mouse` | Picks the monitor under the cursor; downscales to at most 1500 px |
-| LLM | OpenAI (default) or Anthropic | `PROVIDER` setting; both return the same JSON shape |
+| LLM | OpenAI (default), Anthropic, or `claude_cli` | `provider` in `config.yml` (or `PROVIDER`); all return the same JSON shape. `claude_cli` runs `claude -p` (Claude Code, own login, no API key, ~8 s), found via `claude_path`, PATH or the VS Code extension |
 | Overlay UI | `tkinter` | Topmost, semi-transparent; must stay on the main thread |
 | Side panel | `ctypes` (Win32 `SHAppBarMessage`) | Full-height strip on the main screen edge, registered as an app bar so maximized windows shrink to fit; space is released on hide (`Ctrl+Alt+X`) and on close |
 | Concurrency | `threading` + `queue.Queue` | Hotkeys and the LLM worker post events; the UI polls the queue every 100 ms |

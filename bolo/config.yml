@@ -27,3 +27,25 @@ smart_capture: false
 #   true  - add Bolo to Windows startup
 #   false - remove it
 start_with_windows: true
+
+# CC (double-tap C, or Ctrl+Alt+C): send the capture to your claude.ai chat
+# instead of the API. Bolo copies the screenshot, brings the chat window to the
+# front and pastes it. The reply stays in the chat (Bolo can't read it back).
+# Keep claude.ai open in a browser tab or the Claude app. Windows only.
+#   chat_window - text in that window's title (browser tab title or app name)
+#   chat_prompt - typed after the image; the default asks for a hint first
+#   chat_send   - true: press Enter for you; false: you press Enter
+#   chat_delay  - seconds to wait after switching windows before pasting
+chat_window: "Claude"
+chat_prompt: "Practice MCQ. Give only a short hint (a direction, not the answer). I will ask for the answer when I am ready."
+chat_send: false
+chat_delay: 0.8
+
+# Which AI answers QQ / AA:
+#   openai     - OpenAI API (OPENAI_API_KEY in .env)
+#   anthropic  - Claude API (ANTHROPIC_API_KEY in .env)
+#   claude_cli - Claude Code on your own Claude login: no API key, about 5-10 s per question
+provider: claude_cli
+# claude_cli only. Leave claude_path out to auto-find Claude Code (PATH, then the VS Code extension).
+# claude_path: C:\path\to\claude.exe
+claude_cli_model: claude-sonnet-5-5

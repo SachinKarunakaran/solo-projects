@@ -14,6 +14,8 @@ Hotkeys (Ctrl+Alt on Windows/Linux, Ctrl+Option on Mac):
                  (multiple-answer questions: tick/untick options, then Ctrl+Alt+A)
     Ctrl+Alt+A   show the answer and explanation (or check your ticked options)
     Ctrl+Alt+X   hide / show the overlay
+    C C          (double-tap) or Ctrl+Alt+C: send the capture to the claude.ai chat
+                 window (paste there) instead of the API; the reply stays in the chat
 
 Setup (OpenAI, the default):
     pip install openai mss pillow pynput
@@ -49,7 +51,8 @@ from PIL import Image
 from pynput import keyboard, mouse
 
 # ---------------- settings ----------------
-PROVIDER = "openai"                 # "openai" or "anthropic"
+PROVIDER = "openai"                 # "openai", "anthropic" or "claude_cli" (config.yml `provider` overrides)
+CLAUDE_CLI_MODEL = "claude-sonnet-5-5"   # model for claude_cli (config.yml `claude_cli_model` overrides)
 OPENAI_MODEL = "gpt-4o-mini"        # any vision-capable OpenAI model works
 CLAUDE_MODEL = "claude-sonnet-5-5"
 BOX_W, BOX_H = 1200, 800      # capture area around the mouse (pixels)
@@ -186,12 +189,57 @@ def normalize(data) -> dict | None:
     return clean
 
 
+def find_claude_cli() -> str:
+    """Path of the Claude Code program: `claude_path` in config.yml, else `claude` on
+    PATH, else the copy inside the newest VS Code Claude Code extension."""
+    import glob
+    import shutil
+    path = load_text("claude_path", "")
+    if path:
+        if not os.path.isfile(path):
+            raise RuntimeError(f"claude_path in config.yml does not exist: {path}")
+        return path
+    path = shutil.which("claude")
+    if path:
+        return path
+    pattern = os.path.join(os.path.expanduser("~"), ".vscode", "extensions",
+                           "anthropic.claude-code-*", "resources", "native-binary", "claude*")
+    for p in sorted(glob.glob(pattern), reverse=True):
+        if os.path.isfile(p):
+            return p
+    raise RuntimeError("Claude Code was not found. Install it, or set claude_path in config.yml.")
+
+
+def ask_claude_cli(img: Image.Image, prompt: str) -> dict:
+    """Ask through the Claude Code CLI (`claude -p`): runs on your Claude login, no API key."""
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="bolo_") as folder:
+        path = os.path.join(folder, "question.png")
+        img.save(path)
+        full = (f"Read the image file {path} (it is a screenshot) and follow these instructions.\n\n"
+                + prompt)
+        try:
+            run = subprocess.run(
+                [find_claude_cli(), "-p", "--allowedTools", "Read", "--model", CLAUDE_CLI_MODEL],
+                input=full, capture_output=True, text=True, encoding="utf-8",
+                cwd=folder, timeout=120,
+                creationflags=0x08000000 if sys.platform == "win32" else 0)   # no console window
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Claude Code took too long (over 2 minutes).")
+    if run.returncode != 0:
+        raise RuntimeError("Claude Code failed: " + (run.stderr or run.stdout).strip()[:300])
+    return _parse_json(run.stdout)
+
+
 def ask_llm(img: Image.Image, ocr_text: str = "") -> dict:
-    b64 = _to_b64(img)
     prompt = PROMPT
     if ocr_text:
         prompt += ("\n\nThe image is already cropped to the question. Text read from it by OCR "
                    "(may contain mistakes, trust the image where they differ):\n" + ocr_text)
+    if PROVIDER == "claude_cli":
+        return ask_claude_cli(img, prompt)
+    b64 = _to_b64(img)
     if PROVIDER == "openai":
         from openai import OpenAI
         client = OpenAI()  # reads OPENAI_API_KEY
@@ -325,6 +373,105 @@ def load_flag(name: str, label: str) -> bool:
         return False
     print(f"{label}: {'on' if value else 'off'}")
     return value
+
+
+def load_text(name: str, default: str) -> str:
+    """Read a text setting from config.yml, or the default if missing."""
+    try:
+        import yaml
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            value = (yaml.safe_load(f) or {}).get(name, default)
+    except Exception:
+        return default
+    return default if value is None else str(value).strip()
+
+
+# ---------------- claude.ai chat (CC) ----------------
+def copy_image_to_clipboard(img: Image.Image):
+    """Put the image on the Windows clipboard, so Ctrl+V pastes it into a chat."""
+    import ctypes
+    from ctypes import wintypes
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="BMP")
+    dib = buf.getvalue()[14:]            # a clipboard DIB is a BMP without its file header
+    u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+    k32.GlobalAlloc.restype = wintypes.HANDLE
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [wintypes.HANDLE]
+    k32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    handle = k32.GlobalAlloc(0x0042, len(dib))      # GMEM_MOVEABLE | GMEM_ZEROINIT
+    ptr = k32.GlobalLock(handle)
+    ctypes.memmove(ptr, dib, len(dib))
+    k32.GlobalUnlock(handle)
+    for _ in range(20):                  # another app may hold the clipboard for a moment
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError("could not open the clipboard")
+    try:
+        u32.EmptyClipboard()
+        if not u32.SetClipboardData(8, handle):     # CF_DIB
+            raise RuntimeError("could not copy the image to the clipboard")
+    finally:
+        u32.CloseClipboard()
+
+
+def focus_window(title_part: str) -> bool:
+    """Bring the first visible window whose title contains title_part to the front.
+    Code editors that merely mention it in their title are skipped."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    found = []
+    proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def check(hwnd, _):
+        if u32.IsWindowVisible(hwnd):
+            n = u32.GetWindowTextLengthW(hwnd)
+            if n:
+                b = ctypes.create_unicode_buffer(n + 1)
+                u32.GetWindowTextW(hwnd, b, n + 1)
+                t = b.value.lower()
+                if title_part.lower() in t and "visual studio code" not in t and "bolo" not in t:
+                    found.append(hwnd)
+                    return False
+        return True
+
+    u32.EnumWindows(proc_type(check), 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    if u32.IsIconic(hwnd):
+        u32.ShowWindow(hwnd, 9)          # SW_RESTORE
+    u32.keybd_event(0x12, 0, 0, 0)       # a tap of Alt lets us take the foreground
+    u32.keybd_event(0x12, 0, 2, 0)
+    u32.SetForegroundWindow(hwnd)
+    return True
+
+
+def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: float):
+    """CC: copy the screenshot, focus the claude.ai window, paste it (and a short
+    prompt, and Enter when send is true). The reply stays in the chat."""
+    if sys.platform != "win32":
+        raise RuntimeError("CC (claude.ai chat) only works on Windows for now.")
+    copy_image_to_clipboard(img)
+    if not focus_window(window):
+        raise RuntimeError(f"No open window with '{window}' in its title. Open claude.ai "
+                           "first (the screenshot is on the clipboard: Ctrl+V pastes it).")
+    time.sleep(delay)
+    kb = keyboard.Controller()
+    with kb.pressed(keyboard.Key.ctrl):
+        kb.press("v")
+        kb.release("v")
+    time.sleep(1.0)                      # let the chat attach the image
+    if prompt:
+        kb.type(prompt)
+        time.sleep(0.2)
+    if send:
+        kb.press(keyboard.Key.enter)
+        kb.release(keyboard.Key.enter)
 
 
 def apply_autostart(enabled: bool):
@@ -570,6 +717,20 @@ class Companion:
         self.visible = self.desktop
         self.show_capture_box = load_flag("show_capture_box", "Capture box outline")
         self.smart_capture = load_flag("smart_capture", "Smart capture (OCR)")
+        global PROVIDER, CLAUDE_CLI_MODEL
+        PROVIDER = load_text("provider", PROVIDER).lower()
+        if PROVIDER not in ("openai", "anthropic", "claude_cli"):
+            print(f"config.yml: provider must be openai, anthropic or claude_cli, got '{PROVIDER}': using openai.")
+            PROVIDER = "openai"
+        CLAUDE_CLI_MODEL = load_text("claude_cli_model", CLAUDE_CLI_MODEL)
+        print(f"Provider: {PROVIDER}")
+        self.chat_window = load_text("chat_window", "Claude")
+        self.chat_prompt = load_text("chat_prompt", "")
+        self.chat_send = load_flag("chat_send", "CC sends the message")
+        try:
+            self.chat_delay = float(load_text("chat_delay", "0.8"))
+        except ValueError:
+            self.chat_delay = 0.8
 
         self.root = tk.Tk()
         self.capture_flash = CaptureBoxFlash(self.root)
@@ -704,6 +865,26 @@ class Companion:
             self.events.put(("loaded", data))
         except Exception as e:  # network, key, parsing
             self.events.put(("error", str(e)))
+
+    def on_chat(self):
+        """CC: send the screenshot to the claude.ai chat instead of the API."""
+        if self.stage == "loading":
+            return
+        threading.Thread(target=self.chat_worker, daemon=True).start()
+
+    def chat_worker(self):
+        try:
+            img, box, _ = capture_around_mouse(self.smart_capture)
+            if self.show_capture_box:
+                self.events.put(("captured", box))
+            send_to_chat(img, self.chat_window, self.chat_prompt, self.chat_send, self.chat_delay)
+            self.events.put(("chat_done",))
+        except Exception as e:
+            self.events.put(("error", str(e)))
+
+    def on_chat_done(self):
+        self.show("Sent to Claude", "The reply is in your claude.ai chat.")
+        self.to_phone("Sent to the Claude chat: read the reply there.")
 
     def on_captured(self, box):
         self.capture_flash.show(box)
@@ -857,12 +1038,14 @@ class Companion:
             "<ctrl>+<alt>+h": lambda: put(("next",)),
             "<ctrl>+<alt>+a": lambda: put(("answer",)),
             "<ctrl>+<alt>+x": lambda: put(("toggle",)),
+            "<ctrl>+<alt>+c": lambda: put(("chat",)),
         }
         for i, label in enumerate("ABCD", start=1):
             hotkeys[f"<ctrl>+<alt>+{i}"] = (lambda l=label: put(("guess", l)))
         listener = keyboard.GlobalHotKeys(hotkeys)
         listener.start()          # runs in its own thread
-        taps = DoubleTap({"q": lambda: put(("capture",)), "a": lambda: put(("answer",))})
+        taps = DoubleTap({"q": lambda: put(("capture",)), "a": lambda: put(("answer",)),
+                          "c": lambda: put(("chat",))})
         tap_listener = keyboard.Listener(on_press=taps.on_press, on_release=taps.on_release)
         tap_listener.start()      # QQ / AA, also in its own thread
         try:
