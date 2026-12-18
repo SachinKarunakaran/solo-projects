@@ -445,10 +445,26 @@ def focus_window(title_part: str) -> bool:
     hwnd = found[0]
     if u32.IsIconic(hwnd):
         u32.ShowWindow(hwnd, 9)          # SW_RESTORE
-    u32.keybd_event(0x12, 0, 0, 0)       # a tap of Alt lets us take the foreground
-    u32.keybd_event(0x12, 0, 2, 0)
-    u32.SetForegroundWindow(hwnd)
-    return True
+    # Windows only lets the foreground app hand over focus: borrow its input thread.
+    k32 = ctypes.windll.kernel32
+    fore = u32.GetForegroundWindow()
+    fore_thread = u32.GetWindowThreadProcessId(fore, None)
+    this_thread = k32.GetCurrentThreadId()
+    attached = bool(fore_thread) and fore_thread != this_thread \
+        and u32.AttachThreadInput(this_thread, fore_thread, True)
+    try:
+        u32.keybd_event(0x12, 0, 0, 0)   # a tap of Alt also unlocks SetForegroundWindow
+        u32.keybd_event(0x12, 0, 2, 0)
+        u32.BringWindowToTop(hwnd)
+        u32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            u32.AttachThreadInput(this_thread, fore_thread, False)
+    for _ in range(10):                  # confirm it really came to the front
+        if u32.GetForegroundWindow() == hwnd:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: float):
@@ -458,8 +474,9 @@ def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: 
         raise RuntimeError("CC (claude.ai chat) only works on Windows for now.")
     copy_image_to_clipboard(img)
     if not focus_window(window):
-        raise RuntimeError(f"No open window with '{window}' in its title. Open claude.ai "
-                           "first (the screenshot is on the clipboard: Ctrl+V pastes it).")
+        raise RuntimeError(f"Could not bring a window with '{window}' in its title to the front. "
+                           "Is claude.ai open in its own window? (The screenshot is on the "
+                           "clipboard: Ctrl+V pastes it.)")
     time.sleep(delay)
     kb = keyboard.Controller()
     with kb.pressed(keyboard.Key.ctrl):

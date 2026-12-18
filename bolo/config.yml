@@ -39,7 +39,7 @@ start_with_windows: true
 chat_window: "Claude"
 chat_prompt: "Practice MCQ. Give only a short hint (a direction, not the answer). I will ask for the answer when I am ready."
 chat_send: false
-chat_delay: 0.8
+chat_delay: 1.5
 
 # Which AI answers QQ / AA:
 #   openai     - OpenAI API (OPENAI_API_KEY in .env)
