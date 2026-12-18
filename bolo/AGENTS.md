@@ -37,7 +37,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 | `Ctrl+Alt+1..4` | Guess A–D (single answer) or tick/untick A–D (multiple answers) |
 | `A` `A` (double-tap) or `Ctrl+Alt+A` | Show the answer, or check the ticked options |
 | `Ctrl+Alt+X` | Hide or show the side panel |
-| `C` `C` (double-tap) or `Ctrl+Alt+C` | Send the capture to the claude.ai chat window (Windows): copies the image, focuses the window titled `chat_window`, pastes it. The reply stays in the chat |
+| `Z` `Z` (double-tap) or `Ctrl+Alt+Z` | Send the capture to the claude.ai chat window (Windows): copies the image, focuses the window titled `chat_window`, pastes it. The reply stays in the chat |
 
 ## Architecture
 

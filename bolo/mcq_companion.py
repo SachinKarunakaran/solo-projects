@@ -14,7 +14,7 @@ Hotkeys (Ctrl+Alt on Windows/Linux, Ctrl+Option on Mac):
                  (multiple-answer questions: tick/untick options, then Ctrl+Alt+A)
     Ctrl+Alt+A   show the answer and explanation (or check your ticked options)
     Ctrl+Alt+X   hide / show the overlay
-    C C          (double-tap) or Ctrl+Alt+C: send the capture to the claude.ai chat
+    Z Z          (double-tap) or Ctrl+Alt+Z: send the capture to the claude.ai chat
                  window (paste there) instead of the API; the reply stays in the chat
 
 Setup (OpenAI, the default):
@@ -386,7 +386,7 @@ def load_text(name: str, default: str) -> str:
     return default if value is None else str(value).strip()
 
 
-# ---------------- claude.ai chat (CC) ----------------
+# ---------------- claude.ai chat (ZZ) ----------------
 def copy_image_to_clipboard(img: Image.Image):
     """Put the image on the Windows clipboard, so Ctrl+V pastes it into a chat."""
     import ctypes
@@ -468,10 +468,10 @@ def focus_window(title_part: str) -> bool:
 
 
 def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: float):
-    """CC: copy the screenshot, focus the claude.ai window, paste it (and a short
+    """ZZ: copy the screenshot, focus the claude.ai window, paste it (and a short
     prompt, and Enter when send is true). The reply stays in the chat."""
     if sys.platform != "win32":
-        raise RuntimeError("CC (claude.ai chat) only works on Windows for now.")
+        raise RuntimeError("ZZ (claude.ai chat) only works on Windows for now.")
     copy_image_to_clipboard(img)
     if not focus_window(window):
         raise RuntimeError(f"Could not bring a window with '{window}' in its title to the front. "
@@ -743,7 +743,7 @@ class Companion:
         print(f"Provider: {PROVIDER}")
         self.chat_window = load_text("chat_window", "Claude")
         self.chat_prompt = load_text("chat_prompt", "")
-        self.chat_send = load_flag("chat_send", "CC sends the message")
+        self.chat_send = load_flag("chat_send", "ZZ sends the message")
         try:
             self.chat_delay = float(load_text("chat_delay", "0.8"))
         except ValueError:
@@ -884,7 +884,7 @@ class Companion:
             self.events.put(("error", str(e)))
 
     def on_chat(self):
-        """CC: send the screenshot to the claude.ai chat instead of the API."""
+        """ZZ: send the screenshot to the claude.ai chat instead of the API."""
         if self.stage == "loading":
             return
         threading.Thread(target=self.chat_worker, daemon=True).start()
@@ -1055,14 +1055,14 @@ class Companion:
             "<ctrl>+<alt>+h": lambda: put(("next",)),
             "<ctrl>+<alt>+a": lambda: put(("answer",)),
             "<ctrl>+<alt>+x": lambda: put(("toggle",)),
-            "<ctrl>+<alt>+c": lambda: put(("chat",)),
+            "<ctrl>+<alt>+z": lambda: put(("chat",)),
         }
         for i, label in enumerate("ABCD", start=1):
             hotkeys[f"<ctrl>+<alt>+{i}"] = (lambda l=label: put(("guess", l)))
         listener = keyboard.GlobalHotKeys(hotkeys)
         listener.start()          # runs in its own thread
         taps = DoubleTap({"q": lambda: put(("capture",)), "a": lambda: put(("answer",)),
-                          "c": lambda: put(("chat",))})
+                          "z": lambda: put(("chat",))})
         tap_listener = keyboard.Listener(on_press=taps.on_press, on_release=taps.on_release)
         tap_listener.start()      # QQ / AA, also in its own thread
         try:

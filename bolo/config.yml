@@ -28,7 +28,7 @@ smart_capture: false
 #   false - remove it
 start_with_windows: true
 
-# CC (double-tap C, or Ctrl+Alt+C): send the capture to your claude.ai chat
+# ZZ (double-tap Z, or Ctrl+Alt+Z): send the capture to your claude.ai chat
 # instead of the API. Bolo copies the screenshot, brings the chat window to the
 # front and pastes it. The reply stays in the chat (Bolo can't read it back).
 # Keep claude.ai open in a browser tab or the Claude app. Windows only.
