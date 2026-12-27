@@ -16,3 +16,6 @@ winrt-Windows.Foundation.Collections; sys_platform == "win32"
 
 # Mac Touch Bar output (output: touchbar)
 pyobjc-framework-Cocoa; sys_platform == "darwin"
+
+# context/ folder: read PDF study material
+pypdf

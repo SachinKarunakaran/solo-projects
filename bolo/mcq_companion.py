@@ -250,8 +250,81 @@ def ask_claude_cli(img: Image.Image, prompt: str) -> dict:
     return _parse_json(run.stdout)
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONTEXT_FILE = os.path.join(HERE, "context.md")      # short notes of your own
+CONTEXT_DIR = os.path.join(HERE, "context")          # your current study material
+CONTEXT_MAX_CHARS = 60000                            # total sent with every question
+_doc_cache: dict = {}                                # path -> (modified time, text)
+
+
+def _read_document(path: str) -> str:
+    """Text of one study document: .txt, .md or .pdf (PDF needs: pip install pypdf)."""
+    mtime = os.path.getmtime(path)
+    if path in _doc_cache and _doc_cache[path][0] == mtime:
+        return _doc_cache[path][1]
+    ext = os.path.splitext(path)[1].lower()
+    text = ""
+    try:
+        if ext in (".txt", ".md"):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        elif ext == ".pdf":
+            try:
+                from pypdf import PdfReader
+            except ImportError:
+                print(f"context: {os.path.basename(path)} skipped, run: pip install pypdf")
+            else:
+                text = "\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
+        else:
+            print(f"context: {os.path.basename(path)} skipped (only .txt, .md and .pdf are read).")
+    except Exception as e:
+        print(f"context: could not read {os.path.basename(path)} ({e}).")
+    _doc_cache[path] = (mtime, text.strip())
+    return _doc_cache[path][1]
+
+
+def load_context() -> str:
+    """Background for the questions: your notes in context.md (lines starting with // are
+    comments) plus every document in the context/ folder, your current topic of study.
+    Read again on every capture (documents only when changed), so you can swap them while
+    Bolo runs. Empty when there is nothing. Total length is capped; the rest is dropped."""
+    parts = []
+    try:
+        with open(CONTEXT_FILE, encoding="utf-8") as f:
+            notes = "\n".join(ln.rstrip() for ln in f if not ln.lstrip().startswith("//")).strip()
+        if notes:
+            parts.append("NOTES:\n" + notes)
+    except OSError:
+        pass
+    if os.path.isdir(CONTEXT_DIR):
+        for name in sorted(os.listdir(CONTEXT_DIR)):
+            path = os.path.join(CONTEXT_DIR, name)
+            if name.startswith((".", "README")) or not os.path.isfile(path):
+                continue
+            text = _read_document(path)
+            if text:
+                parts.append(f"DOCUMENT {name}:\n{text}")
+    text = "\n\n".join(parts)
+    if len(text) > CONTEXT_MAX_CHARS:
+        print(f"context: {len(text)} characters is too much: only the first {CONTEXT_MAX_CHARS} "
+              "are used. Use fewer or shorter documents.")
+        text = text[:CONTEXT_MAX_CHARS]
+    return text
+
+
 def ask_llm(img: Image.Image, ocr_text: str = "") -> dict:
     prompt = PROMPT
+    topic = load_text("study_topic", "")        # read each time: change it without a restart
+    if topic:
+        prompt += (f"\n\nThe student is currently studying or sitting an exam in: {topic}. "
+                   "Read the question in that area: use that product's, language's or cloud's own "
+                   "terms, syntax, version and documentation, not another vendor's.")
+    context = load_context()
+    if context:
+        prompt += ("\n\nBackground the student gave you about these questions (the exam, course, "
+                   "product version, terms, rules). Use it to understand what a question is asking "
+                   "and to choose the answer, and prefer it over general knowledge where they differ:\n"
+                   + context)
     if ocr_text:
         prompt += ("\n\nThe image is already cropped to the question. Text read from it by OCR "
                    "(may contain mistakes, trust the image where they differ):\n" + ocr_text)
@@ -1041,7 +1114,9 @@ class Companion:
             img, box, _ = capture_around_mouse(self.smart_capture)
             if self.show_capture_box:
                 self.events.put(("captured", box))
-            send_to_chat(img, self.chat_window, self.chat_prompt, self.chat_send, self.chat_delay)
+            topic = load_text("study_topic", "")     # read each time, like for QQ
+            prompt = (f"Topic: {topic}. " if topic and self.chat_prompt else "") + self.chat_prompt
+            send_to_chat(img, self.chat_window, prompt, self.chat_send, self.chat_delay)
             self.events.put(("chat_done",))
         except Exception as e:
             self.events.put(("error", str(e)))

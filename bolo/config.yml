@@ -40,13 +40,21 @@ start_at_login: true
 # Keep claude.ai open in its own window or the Claude app. Windows and Mac
 # (on a Mac the terminal needs Accessibility permission, to read window titles).
 #   chat_window - text in that window's title (browser tab title or app name)
-#   chat_prompt - typed after the image; the default asks for a hint first
+#   chat_prompt - typed after the image; the default asks for a hint first.
+#                 "Topic: <study_topic>. " is put in front of it when study_topic is set
 #   chat_send   - true: press Enter for you; false: you press Enter
 #   chat_delay  - seconds to wait after switching windows before pasting
 chat_window: "Claude"
 chat_prompt: "Practice MCQ. Give only a short hint (a direction, not the answer). I will ask for the answer when I am ready."
 chat_send: false
 chat_delay: 1.5
+
+# The area you are studying or sitting an exam in right now. It is added to every
+# question so the AI reads it in the right product, language or cloud (for example
+# Snowflake SQL, not Oracle SQL). Change it when you change topic: no restart needed.
+# Examples: Snowflake SnowPro Core | DSA in Python | Python 3.12 | Oracle SQL 19c |
+#           AWS Solutions Architect | Azure AZ-900 | GCP | CI/CD (GitHub Actions)
+study_topic: ""
 
 # Which AI answers QQ / AA:
 #   openai     - OpenAI API (OPENAI_API_KEY in .env)

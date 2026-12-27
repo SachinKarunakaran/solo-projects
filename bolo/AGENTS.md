@@ -39,6 +39,8 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 | `Ctrl+Alt+X` | Hide or show the side panel |
 | `Z` `Z` (double-tap) or `Ctrl+Alt+Z` | Send the capture to the claude.ai chat window (Windows and Mac): copies the image, focuses the window titled `chat_window`, pastes it (Ctrl+V / Cmd+V). The reply stays in the chat. On the Mac this uses `osascript` (clipboard PNG, System Events to find and raise the window), so the terminal needs Accessibility permission |
 
+6. **Context.** `study_topic` in `config.yml` names the area being studied (Snowflake, DSA, Python, Oracle, AWS/Azure/GCP, CI/CD...); it is added to every prompt and re-read each capture. Beyond that: The `context/` folder holds the documents (`.txt`, `.md`, `.pdf`) for the user's current topic of study or exam prep; swap them to change topic (not committed to git). All are sent with every capture, as is `context.md`. Details of `context.md`: (next to the script; lines starting with `//` are ignored) holds the user's own background notes: exam and version, answering rules, terms. Its text is appended to the prompt for every capture, re-read each time, The total is capped at 60000 characters. It is sent to the LLM provider, so keep private material out of it.
+
 ## Architecture
 
 | Part | Tech | Notes |
