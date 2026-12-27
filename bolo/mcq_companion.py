@@ -946,9 +946,9 @@ class Companion:
             self.bar.show(text)
             if not self.bar.available:   # the Touch Bar failed while running: use Telegram
                 self.bar = None
-                if telegram_ready():
+                if telegram_ready():      # the short Q7 / "A or B" text is for the Touch Bar only
                     self.phone = True
-                    telegram_send(text)
+                    telegram_send("The Touch Bar stopped working: the next messages come here in full.")
 
     def bar_q(self):
         """The question number for the Touch Bar: Q5 (Q? when none was visible)."""
