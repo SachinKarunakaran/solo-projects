@@ -50,6 +50,9 @@ import touchbar
 from PIL import Image
 from pynput import keyboard, mouse
 
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+
 # ---------------- settings ----------------
 PROVIDER = "openai"                 # "openai", "anthropic" or "claude_cli" (config.yml `provider` overrides)
 CLAUDE_CLI_MODEL = "claude-sonnet-5-5"   # model for claude_cli (config.yml `claude_cli_model` overrides)
@@ -72,15 +75,18 @@ Reply with JSON only, no other text, in exactly this shape:
 {
   "found": true,
   "topic": "short topic name",
+  "number": "the question number shown on screen, such as 5 or 12 (digits only; empty string if none is visible)",
   "question": "the question in one line",
   "context": "everything the question refers to, copied exactly: code, a table, chart values, a passage or a diagram's labels. Keep line breaks and indentation. Empty string if the question stands alone.",
   "options": [{"label": "A", "text": "..."}, {"label": "B", "text": "..."}],
   "hint": "2-3 lines giving a DIRECTION, the way to approach this question, not its answer. Start with the approach or pattern in a few words (for code: e.g. sliding window, two pointers, prefix sum, recursion, nested loops; for other questions: the rule, formula or concept to apply), then say which way to look, such as what to trace, count, compute or compare in THIS question. Never state, point to or strongly imply the correct option. If the options themselves are approaches or patterns, do not name one: describe how to decide between them instead.",
   "multiple": false,
   "answers": ["A"],
+  "decoy": "B",
   "explanation": "3-5 lines: why the correct option(s) are right. When the question uses code or data, show the working with the actual values or lines from it.",
   "why_others_wrong": {"B": "one line", "C": "one line"}
 }
+"decoy" is ONE option that is NOT correct but is the most tempting wrong choice.
 Label options A, B, C, D in the order shown, even if the screen uses 1-4 or none.
 Set "multiple" to true if the screen says more than one answer may be correct, or the
 options are checkboxes; otherwise false.
@@ -171,12 +177,17 @@ def normalize(data) -> dict | None:
     answers = _answer_labels(data.get("answers")) or _answer_labels(data.get("answer"))
     answers = sorted({a for a in answers if not labels or a in labels})
     why = data.get("why_others_wrong")
+    decoy = (_answer_labels(data.get("decoy")) or [""])[0]
+    if decoy in answers or (labels and decoy not in labels):   # unusable: take the first wrong option
+        decoy = next((o["label"] for o in options if o["label"] not in answers), "")
     clean = {
         "topic": text("topic"),
         "question": text("question"),
         "context": text("context"),
         "options": options,
         "hint": text("hint") or "(no hint available)",
+        "number": re.sub(r"\D", "", text("number"))[:4],     # digits only, "" if not shown
+        "decoy": decoy,
         "answers": answers,                    # every correct option, e.g. ["A", "B", "D"]
         "answer": "+".join(answers),            # the same as one string: "A+B+D" (or "A")
         "multiple": data.get("multiple") is True or len(answers) > 1,
@@ -207,6 +218,13 @@ def find_claude_cli() -> str:
     for p in sorted(glob.glob(pattern), reverse=True):
         if os.path.isfile(p):
             return p
+    # a program started from the Dock or at login often has a short PATH: try the usual places
+    home = os.path.expanduser("~")
+    for p in (os.path.join(home, ".local", "bin", "claude"),
+              os.path.join(home, ".claude", "local", "claude"),
+              "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
+        if os.path.isfile(p):
+            return p
     raise RuntimeError("Claude Code was not found. Install it, or set claude_path in config.yml.")
 
 
@@ -224,7 +242,7 @@ def ask_claude_cli(img: Image.Image, prompt: str) -> dict:
                 [find_claude_cli(), "-p", "--allowedTools", "Read", "--model", CLAUDE_CLI_MODEL],
                 input=full, capture_output=True, text=True, encoding="utf-8",
                 cwd=folder, timeout=120,
-                creationflags=0x08000000 if sys.platform == "win32" else 0)   # no console window
+                creationflags=0x08000000 if IS_WIN else 0)   # no console window
         except subprocess.TimeoutExpired:
             raise RuntimeError("Claude Code took too long (over 2 minutes).")
     if run.returncode != 0:
@@ -375,6 +393,29 @@ def load_flag(name: str, label: str) -> bool:
     return value
 
 
+def load_login_flag() -> bool:
+    """`start_at_login` in config.yml; the old name `start_with_windows` still works."""
+    try:
+        import yaml
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            has_new = "start_at_login" in (yaml.safe_load(f) or {})
+    except Exception:
+        has_new = True      # load_flag reports any problem with the file
+    if has_new:
+        return load_flag("start_at_login", "Start at login")
+    return load_flag("start_with_windows", "Start at login (old name start_with_windows)")
+
+
+def load_touchbar_chars() -> int:
+    """`touchbar_chars` in config.yml: characters per Touch Bar page (default 40)."""
+    value = load_text("touchbar_chars", str(touchbar.PAGE_CHARS))
+    try:
+        return max(15, min(int(value), 200))
+    except ValueError:
+        print(f"config.yml: touchbar_chars must be a number, got '{value}': using {touchbar.PAGE_CHARS}.")
+        return touchbar.PAGE_CHARS
+
+
 def load_text(name: str, default: str) -> str:
     """Read a text setting from config.yml, or the default if missing."""
     try:
@@ -387,8 +428,27 @@ def load_text(name: str, default: str) -> str:
 
 
 # ---------------- claude.ai chat (ZZ) ----------------
+def _osascript(script: str, *args: str, timeout: float = 10) -> str:
+    """Run AppleScript (Mac). Arguments reach the script as `argv`, never inside its text."""
+    import subprocess
+    run = subprocess.run(["osascript", "-e", script, *args],
+                         capture_output=True, text=True, timeout=timeout)
+    if run.returncode != 0:
+        raise RuntimeError("AppleScript failed: " + (run.stderr or run.stdout).strip()[:300])
+    return run.stdout.strip()
+
+
 def copy_image_to_clipboard(img: Image.Image):
-    """Put the image on the Windows clipboard, so Ctrl+V pastes it into a chat."""
+    """Put the image on the clipboard, so a paste puts it into a chat."""
+    if IS_MAC:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="bolo_") as folder:
+            path = os.path.join(folder, "capture.png")
+            img.convert("RGB").save(path)
+            _osascript("on run argv\n"
+                       "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)\n"
+                       "end run", path)
+        return
     import ctypes
     from ctypes import wintypes
     buf = io.BytesIO()
@@ -421,6 +481,32 @@ def copy_image_to_clipboard(img: Image.Image):
 def focus_window(title_part: str) -> bool:
     """Bring the first visible window whose title contains title_part to the front.
     Code editors that merely mention it in their title are skipped."""
+    if IS_MAC:
+        # needs the Accessibility permission (System Events reads window titles)
+        script = (
+            'on run argv\n'
+            'set wanted to item 1 of argv\n'
+            'tell application "System Events"\n'
+            '  repeat with p in (every process whose background only is false)\n'
+            '    try\n'
+            '      repeat with w in (every window of p)\n'
+            '        set t to name of w\n'
+            '        if t contains wanted and t does not contain "Visual Studio Code" '
+            'and t does not contain "bolo" then\n'
+            '          try\n'
+            '            set value of attribute "AXMinimized" of w to false\n'
+            '          end try\n'
+            '          set frontmost of p to true\n'
+            '          perform action "AXRaise" of w\n'
+            '          return "ok"\n'
+            '        end if\n'
+            '      end repeat\n'
+            '    end try\n'
+            '  end repeat\n'
+            'end tell\n'
+            'return "none"\n'
+            'end run')
+        return _osascript(script, title_part) == "ok"
     import ctypes
     from ctypes import wintypes
     u32 = ctypes.windll.user32
@@ -470,16 +556,16 @@ def focus_window(title_part: str) -> bool:
 def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: float):
     """ZZ: copy the screenshot, focus the claude.ai window, paste it (and a short
     prompt, and Enter when send is true). The reply stays in the chat."""
-    if sys.platform != "win32":
-        raise RuntimeError("ZZ (claude.ai chat) only works on Windows for now.")
+    if not (IS_WIN or IS_MAC):
+        raise RuntimeError("ZZ (claude.ai chat) only works on Windows and Mac.")
     copy_image_to_clipboard(img)
     if not focus_window(window):
         raise RuntimeError(f"Could not bring a window with '{window}' in its title to the front. "
                            "Is claude.ai open in its own window? (The screenshot is on the "
-                           "clipboard: Ctrl+V pastes it.)")
+                           "clipboard: paste it with " + ("Cmd+V" if IS_MAC else "Ctrl+V") + ".)")
     time.sleep(delay)
     kb = keyboard.Controller()
-    with kb.pressed(keyboard.Key.ctrl):
+    with kb.pressed(keyboard.Key.cmd if IS_MAC else keyboard.Key.ctrl):   # paste
         kb.press("v")
         kb.release("v")
     time.sleep(1.0)                      # let the chat attach the image
@@ -491,33 +577,82 @@ def send_to_chat(img: Image.Image, window: str, prompt: str, send: bool, delay: 
         kb.release(keyboard.Key.enter)
 
 
+STARTUP_NAME = "Bolero"    # the name the system's startup list shows
+
+
 def apply_autostart(enabled: bool):
-    """Make Bolo start when you sign in to Windows (or stop doing so), to match
-    `start_with_windows` in config.yml. Uses the per-user Run key: no admin
-    rights needed, and only Bolo's own entry is added or removed."""
-    if sys.platform != "win32":
-        if enabled:
-            print("start_with_windows only works on Windows: ignored.")
+    """Make Bolo start when you sign in (or stop doing so), to match
+    `start_at_login` in config.yml. The entry is named "Bolero" and
+    launches only this script, so the startup list shows what it is (a bare
+    python entry would not). No admin rights; only Bolo's own entry is touched.
+    Windows: a shortcut in your Startup folder. Mac: a LaunchAgent plus a small
+    launcher script named "Bolero"."""
+    script = os.path.abspath(__file__)
+    if IS_MAC:
+        import plistlib
+        agents = os.path.expanduser("~/Library/LaunchAgents")
+        plist = os.path.join(agents, "com.bolo.studycompanion.plist")
+        folder = os.path.expanduser("~/Library/Application Support/Bolo")
+        launcher = os.path.join(folder, STARTUP_NAME)
+        old_launcher = os.path.join(folder, "Bolo Study Companion")   # earlier name
+        if os.path.exists(old_launcher):
+            os.remove(old_launcher)
+        try:
+            if enabled:
+                os.makedirs(agents, exist_ok=True)
+                os.makedirs(folder, exist_ok=True)
+                with open(launcher, "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\ncd "$(dirname "{script}")" || exit 1\n'
+                            f'exec "{sys.executable}" "{script}"\n')
+                os.chmod(launcher, 0o755)
+                with open(plist, "wb") as f:
+                    plistlib.dump({"Label": "com.bolo.studycompanion",
+                                   "ProgramArguments": [launcher],
+                                   "RunAtLoad": True}, f)
+            else:
+                for path in (plist, launcher):
+                    if os.path.exists(path):
+                        os.remove(path)
+        except OSError as e:
+            print(f"Could not update the Mac login entry: {e}")
         return
+    if not IS_WIN:
+        if enabled:
+            print("start_at_login only works on Windows and Mac: ignored.")
+        return
+    import subprocess
     import winreg
-    name = "BoloStudyCompanion"
+    # an older Bolo used a registry Run entry, which the startup list shows only as "python": remove it
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                             r"Software\Microsoft\Windows\CurrentVersion\Run",
-                            0, winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE) as key:
-            if enabled:
-                # pythonw.exe runs without a console window.
-                exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-                if not os.path.exists(exe):
-                    exe = sys.executable
-                script = os.path.abspath(__file__)
-                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{exe}" "{script}"')
-            else:
-                try:
-                    winreg.DeleteValue(key, name)
-                except FileNotFoundError:
-                    pass
-    except OSError as e:
+                            0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, "BoloStudyCompanion")
+    except OSError:
+        pass
+    startup = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu",
+                           "Programs", "Startup")
+    link = os.path.join(startup, STARTUP_NAME + ".lnk")
+    old = os.path.join(startup, "Bolo Study Companion.lnk")      # earlier name
+    if os.path.exists(old):
+        os.remove(old)
+    try:
+        if enabled:
+            # pythonw.exe runs without a console window.
+            exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+            if not os.path.exists(exe):
+                exe = sys.executable
+            env = dict(os.environ, BOLO_LNK=link, BOLO_EXE=exe, BOLO_ARGS=f'"{script}"',
+                       BOLO_DIR=os.path.dirname(script), BOLO_DESC=STARTUP_NAME + " (" + script + ")")
+            ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:BOLO_LNK);"
+                  "$s.TargetPath=$env:BOLO_EXE;$s.Arguments=$env:BOLO_ARGS;"
+                  "$s.WorkingDirectory=$env:BOLO_DIR;$s.Description=$env:BOLO_DESC;$s.Save()")
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           env=env, check=True, capture_output=True, timeout=30,
+                           creationflags=0x08000000)
+        elif os.path.exists(link):
+            os.remove(link)
+    except (OSError, subprocess.SubprocessError) as e:
         print(f"Could not update the Windows startup entry: {e}")
 
 
@@ -603,7 +738,7 @@ class SidePanel:
     def __init__(self, root):
         self.root = root
         self.registered = False
-        self.win = sys.platform == "win32"
+        self.win = IS_WIN
         if not self.win:
             return
         import ctypes
@@ -730,7 +865,7 @@ class Companion:
         output = load_output()
         self.desktop = output in ("desktop", "both")
         self.phone = output in ("phone", "both")
-        self.bar = touchbar.TouchBar() if output == "touchbar" else None
+        self.bar = touchbar.TouchBar(load_touchbar_chars()) if output == "touchbar" else None
         self.visible = self.desktop
         self.show_capture_box = load_flag("show_capture_box", "Capture box outline")
         self.smart_capture = load_flag("smart_capture", "Smart capture (OCR)")
@@ -815,8 +950,20 @@ class Companion:
                     self.phone = True
                     telegram_send(text)
 
-    def bar_topic(self):
-        return f"[{self.data.get('topic', '')}] "
+    def bar_q(self):
+        """The question number for the Touch Bar: Q5 (Q? when none was visible)."""
+        return "Q" + (self.data.get("number") or "?")
+
+    def bar_hint(self):
+        """Touch Bar hint: the right answer(s) plus one wrong option, in letter order so
+        the wrong one is not given away: 'A or B', or 'A, C, D' for multiple answers."""
+        d = self.data
+        labels = sorted(set(d["answers"]) | ({d["decoy"]} if d.get("decoy") else set()))
+        if len(labels) < 2:
+            return " or ".join(labels)
+        if d["multiple"]:
+            return ", ".join(labels) + " (one is wrong)"
+        return " or ".join(labels)
 
     def question_text(self):
         d = self.data
@@ -919,7 +1066,7 @@ class Companion:
         self.render()
         self.to_phone(f"{self.question_text()}\n\nThink it through. Hint in {HINT_AFTER}s.\n"
                       + self.keys_text())
-        self.to_bar(f"{self.bar_topic()}{self.data['question']}  Think it through: hint in {HINT_AFTER}s.")
+        self.to_bar(f"{self.bar_q()}. Hint in {HINT_AFTER}s.")
 
     def on_error(self, msg):
         self.stage = "idle"
@@ -931,7 +1078,7 @@ class Companion:
         if self.stage == "thinking":
             self.stage, self.hints_used = "hint", 1
             self.to_phone(f"HINT\n{self.data['hint']}\n\n" + self.keys_text())
-            self.to_bar("HINT: " + self.data["hint"])
+            self.to_bar(f"{self.bar_q()} hint: {self.bar_hint()}")
         elif self.stage == "hint":
             self.on_answer()
             return
@@ -961,7 +1108,7 @@ class Companion:
         status, body = self.answer_view()
         self.to_phone(f"{status}\n\n{body}")
         d = self.data
-        self.to_bar(f"{status}. ANSWER: {', '.join(d['answers'])}. {d.get('explanation', '')}")
+        self.to_bar(f"{self.bar_q()} answer: {', '.join(d['answers'])}")
 
     def on_toggle(self):
         if self.bar:              # Touch Bar: close it (the next message brings it back)
@@ -1101,7 +1248,7 @@ def load_env():
 def make_dpi_aware():
     """On Windows with display scaling (125%, 150%...), make the mouse position
     and the screenshot use the same physical pixels. Must run before Tk starts."""
-    if sys.platform != "win32":
+    if not IS_WIN:
         return
     import ctypes
     try:
@@ -1118,6 +1265,6 @@ if __name__ == "__main__":
     if "--telegram-setup" in sys.argv:
         telegram_setup()
         sys.exit()
-    apply_autostart(load_flag("start_with_windows", "Start with Windows"))
+    apply_autostart(load_login_flag())
     make_dpi_aware()
     Companion().run()

@@ -20,20 +20,24 @@ Needs: pip install pyobjc-framework-Cocoa
 import sys
 import textwrap
 
-PAGE_CHARS = 64          # characters per page: fits ~700 pt at 13 pt font
+PAGE_CHARS = 40          # characters per page, tag included (config.yml `touchbar_chars` overrides)
+TAG_CHARS = 8            # room kept for the "  (2/5)" page tag
 BAR_ID = "com.bolo.touchbar"
 
 
 def paginate(text: str, width: int = PAGE_CHARS) -> list[str]:
     """Flatten text to one line and cut it into pages of whole words."""
     flat = " ".join(text.split())
-    return textwrap.wrap(flat, width=width, break_long_words=True) or [""]
+    if len(flat) <= width:
+        return [flat]
+    return textwrap.wrap(flat, width=max(10, width - TAG_CHARS), break_long_words=True) or [""]
 
 
 class TouchBar:
     available = False
 
-    def __init__(self):
+    def __init__(self, page_chars: int = PAGE_CHARS):
+        self.page_chars = page_chars
         self.pages, self.page, self.presented = [""], 0, False
         if sys.platform != "darwin":
             self.reason = "Touch Bar output only works on a Mac."
@@ -86,7 +90,7 @@ class TouchBar:
     # ---- public ----
     def show(self, text: str):
         """Replace the Touch Bar text and bring the bar up."""
-        self.pages, self.page = paginate(text), 0
+        self.pages, self.page = paginate(text, self.page_chars), 0
         self._render()
         if self.available and not self.presented:
             self._present()
@@ -127,9 +131,9 @@ class TouchBar:
 
 
 if __name__ == "__main__":
-    # Quick check on your Mac:  python touchbar.py
+    # Quick check on your Mac:  python touchbar.py   (or: python touchbar.py 60 to try 60 characters a page)
     from tkinter import Tk
-    tb = TouchBar()
+    tb = TouchBar(int(sys.argv[1]) if len(sys.argv) > 1 else PAGE_CHARS)   # python touchbar.py 60
     print("Touch Bar ready." if tb.available else f"Not available: {tb.reason}")
     root = Tk()
     root.withdraw()

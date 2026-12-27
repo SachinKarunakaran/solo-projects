@@ -26,7 +26,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
    - Double taps (`QQ`, `AA`) count only if both presses are within `DOUBLE_TAP_SECONDS` (0.4 s) with no other key between, never from a held-down key, and never while Ctrl, Alt or Win is held. The letters still reach the focused app, so in a text box `qq` or `aa` is also typed there.
    - `Ctrl+Alt+X` hides or shows the overlay.
 4. **Log.** Every answered question is appended to `study_log.csv` with: time, topic, question, guess, answer, correct, hints_used, seconds. Several options are joined with `+`, e.g. guess `A+C`, answer `A+B+D`. A question you move past without answering (a new `QQ` or `Ctrl+Alt+Q`) is logged with guess `skipped`.
-5. **Output.** `config.yml` sets `output: desktop | phone | both`. Phone output sends the same hint ladder to Telegram, in order: the question, the hint, then the answer (never the answer first). `phone` hides the side panel; the hotkeys still work on the PC. `touchbar` (Mac only, `touchbar.py`) shows a short version of each stage on the MacBook Touch Bar instead: one thin line paged with `<` `>`, `x` to close, `Ctrl+Option+X` hides it. It uses a private NSTouchBar call via PyObjC, so it can break on a new macOS; if unavailable it falls back to Telegram (or the side panel when Telegram is not set up). Smart capture (Windows OCR) is not available on the Mac, so it uses the fixed box. Phone output needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (run `python mcq_companion.py --telegram-setup`); without them it falls back to desktop.
+5. **Output.** `config.yml` sets `output: desktop | phone | both`. Phone output sends the same hint ladder to Telegram, in order: the question, the hint, then the answer (never the answer first). `phone` hides the side panel; the hotkeys still work on the PC. `touchbar` (Mac only, `touchbar.py`) shows a minimal version of each stage on the MacBook Touch Bar instead (owner-approved exception to the hint rule, Touch Bar only): the question is only its number (`Q5`), the hint is the right answer(s) plus one wrong option (`A or B`, or `A, C, D (one is wrong)` for multiple answers, in letter order), and `AA` shows `Q5 answer: B`. The model returns `number` and `decoy` for this. The line is one thin line paged with `<` `>` (`touchbar_chars` in `config.yml`, default 40 characters a page including the page tag; raise it if the strip has room), `x` to close, `Ctrl+Option+X` hides it. It uses a private NSTouchBar call via PyObjC, so it can break on a new macOS; if unavailable it falls back to Telegram (or the side panel when Telegram is not set up). Smart capture (Windows OCR) is not available on the Mac, so it uses the fixed box. Phone output needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (run `python mcq_companion.py --telegram-setup`); without them it falls back to desktop.
 
 ### Hotkeys at a glance
 
@@ -37,7 +37,7 @@ It replaces the manual loop of copying a question into a chatbot. The goal is **
 | `Ctrl+Alt+1..4` | Guess A–D (single answer) or tick/untick A–D (multiple answers) |
 | `A` `A` (double-tap) or `Ctrl+Alt+A` | Show the answer, or check the ticked options |
 | `Ctrl+Alt+X` | Hide or show the side panel |
-| `Z` `Z` (double-tap) or `Ctrl+Alt+Z` | Send the capture to the claude.ai chat window (Windows): copies the image, focuses the window titled `chat_window`, pastes it. The reply stays in the chat |
+| `Z` `Z` (double-tap) or `Ctrl+Alt+Z` | Send the capture to the claude.ai chat window (Windows and Mac): copies the image, focuses the window titled `chat_window`, pastes it (Ctrl+V / Cmd+V). The reply stays in the chat. On the Mac this uses `osascript` (clipboard PNG, System Events to find and raise the window), so the terminal needs Accessibility permission |
 
 ## Architecture
 
@@ -55,7 +55,7 @@ All code is currently in `mcq_companion.py`.
 
 ## Settings
 
-`config.yml`: `output` (`desktop`, `phone` or `both`), `show_capture_box`, `smart_capture` and `start_with_windows` (`true` or `false`). Restart after changing it. `start_with_windows` adds or removes Bolo's entry in the per-user Windows Run key each time Bolo starts (it runs with `pythonw.exe`, so no console window); run Bolo once after changing it.
+`config.yml`: `output` (`desktop`, `phone` or `both`), `show_capture_box`, `smart_capture` and `start_at_login` (`true` or `false`). Restart after changing it. `start_at_login` adds or removes Bolo's sign-in entry each time Bolo starts. The entry is named "Bolero" and launches only `mcq_companion.py`, so the system's startup list shows what it is (a bare python entry would not). Windows: a shortcut in your Startup folder (the old registry Run entry is removed; runs with `pythonw.exe`, no console window). Mac: `~/Library/LaunchAgents/com.bolo.studycompanion.plist` pointing at a launcher script `~/Library/Application Support/Bolo/Bolero`. Run Bolo once after changing it. The old name `start_with_windows` still works if `start_at_login` is absent. Platform checks use `IS_WIN` / `IS_MAC` at the top of `mcq_companion.py`.
 
 Top of `mcq_companion.py`:
 

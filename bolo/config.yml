@@ -9,6 +9,10 @@
 # (run: python mcq_companion.py --telegram-setup). Without them it uses desktop.
 output: phone
 
+# touchbar output only: characters per Touch Bar page (page tag included). Longer
+# text is split into pages you turn with < and >. Try 60 if 40 looks too short.
+touchbar_chars: 40
+
 # Briefly outline the area that was captured after each Ctrl+Alt+Q (about 2 s),
 # so you can check the whole question and all options were inside it.
 #   true  - show the outline
@@ -22,16 +26,19 @@ show_capture_box: false
 #   false - fixed box (BOX_W x BOX_H in mcq_companion.py)
 smart_capture: false
 
-# Start Bolo automatically when you sign in to Windows (no console window).
+# Start Bolo automatically when you sign in as "Bolero" (only this program, so
+# the startup list shows what it is). Windows: a shortcut in your Startup folder.
+# Mac: a LaunchAgent. Uses the Python that ran Bolo.
 # It takes effect the next time Bolo runs: run it once after changing this.
-#   true  - add Bolo to Windows startup
+#   true  - start at sign-in
 #   false - remove it
-start_with_windows: true
+start_at_login: true
 
 # ZZ (double-tap Z, or Ctrl+Alt+Z): send the capture to your claude.ai chat
 # instead of the API. Bolo copies the screenshot, brings the chat window to the
 # front and pastes it. The reply stays in the chat (Bolo can't read it back).
-# Keep claude.ai open in a browser tab or the Claude app. Windows only.
+# Keep claude.ai open in its own window or the Claude app. Windows and Mac
+# (on a Mac the terminal needs Accessibility permission, to read window titles).
 #   chat_window - text in that window's title (browser tab title or app name)
 #   chat_prompt - typed after the image; the default asks for a hint first
 #   chat_send   - true: press Enter for you; false: you press Enter
@@ -46,6 +53,6 @@ chat_delay: 1.5
 #   anthropic  - Claude API (ANTHROPIC_API_KEY in .env)
 #   claude_cli - Claude Code on your own Claude login: no API key, about 5-10 s per question
 provider: openai
-# claude_cli only. Leave claude_path out to auto-find Claude Code (PATH, then the VS Code extension).
+# claude_cli only. Leave claude_path out to auto-find Claude Code (PATH, the VS Code extension, then ~/.local/bin).
 # claude_path: C:\path\to\claude.exe
 claude_cli_model: claude-sonnet-5-5
